@@ -107,6 +107,10 @@
     .line .who { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 2px; }
     .line.player .who { color: var(--gold); }
     .line .ts { color: var(--text-dim); font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+    .line .rt { color: var(--text-dim); font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 8px; }
+    .line .rt.early { color: var(--orange); }
+    .gap { font-size: 12px; color: var(--text-dim); text-align: center; border-top: 1px dashed var(--border); padding-top: 6px; }
+    .gap.warn { color: var(--orange); }
 
     .overlay { position: fixed; inset: 0; background: rgba(10, 10, 15, 0.8); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; }
     .overlay.show { display: flex; }
@@ -495,11 +499,18 @@
           pickUp();
           break;
         case "input_audio_buffer.speech_started":
+          call.playerSpeaking = true;
           call.lastActivity = Date.now();
           call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
           break;
         case "input_audio_buffer.speech_stopped":
+          // Stille zaehlt ab dem ENDE der Aeusserung, nicht ab ihrem Beginn.
+          call.playerSpeaking = false;
+          call.lastActivity = Date.now();
           if (call.playerItems[ev.item_id]) call.playerItems[ev.item_id].t_end_ms = rel();
+          break;
+        case "response.created":
+          call.responding = true;
           break;
         case "conversation.item.input_audio_transcription.completed":
           var it = call.playerItems[ev.item_id] || (call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), t_start_ms: rel(), t_end_ms: rel(), item_id: ev.item_id });
@@ -508,7 +519,8 @@
           break;
         case "response.output_audio_transcript.delta":
           if (!call.contactItems[ev.item_id]) {
-            var ci = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
+            var ci = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id, audible: false };
+            if (call.pendingAudioStart != null) { ci.t_start_ms = call.pendingAudioStart; ci.audible = true; call.pendingAudioStart = null; }
             call.contactItems[ev.item_id] = ci; call.transcript.push(ci); call.lastContact = ci;
           }
           call.contactItems[ev.item_id].text += ev.delta || "";
@@ -516,7 +528,8 @@
         case "response.output_audio_transcript.done":
           var c = call.contactItems[ev.item_id];
           if (!c) {
-            c = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
+            c = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id, audible: false };
+            if (call.pendingAudioStart != null) { c.t_start_ms = call.pendingAudioStart; c.audible = true; call.pendingAudioStart = null; }
             call.contactItems[ev.item_id] = c; call.transcript.push(c); call.lastContact = c;
           }
           c.text = String(ev.transcript || c.text).trim();
@@ -525,6 +538,9 @@
         case "output_audio_buffer.started":
           setContactSpeaking(true);
           call.lastActivity = Date.now();
+          // Zeitstempel = wann das Gegenueber hoerbar zu sprechen beginnt (nicht wann der Text ankommt).
+          if (call.lastContact && !call.lastContact.audible) { call.lastContact.t_start_ms = rel(); call.lastContact.audible = true; }
+          else call.pendingAudioStart = rel();
           break;
         case "output_audio_buffer.stopped":
         case "output_audio_buffer.cleared":
@@ -534,6 +550,8 @@
           if (call.pendingHangup) finishContactHangup();
           break;
         case "response.done":
+          call.responding = false;
+          call.lastActivity = Date.now();
           handleFunctionCalls(ev.response);
           break;
         case "error":
@@ -605,9 +623,10 @@
         if (t >= max + HARD_STOP_GRACE_S * 1000) endCall("timeout");
         // Schweigen melden (semantic_vad hat keinen eigenen Idle-Timer). Nur wenn gerade niemand spricht.
         var nudgeMs = (current.silence_nudge_seconds || 0) * 1000;
-        if (current.silence_message && nudgeMs && !call.contactSpeaking && !call.pendingHangup &&
+        if (current.silence_message && nudgeMs && !call.contactSpeaking && !call.playerSpeaking && !call.responding && !call.pendingHangup &&
             Date.now() - (call.lastActivity || call.startedAt) > nudgeMs) {
           call.lastActivity = Date.now();
+          call.transcript.push({ role: "marker", kind: "silence", text: "Stille-Hinweis an das Gegenüber", t_start_ms: rel(), t_end_ms: rel() });
           sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.silence_message }] } });
           sendEvent({ type: "response.create" });
         }
@@ -717,13 +736,34 @@
       var box = $("transcript"); box.innerHTML = "";
       var lines = c.transcript.filter(function (l) { return l.text; }).sort(function (x, y) { return x.t_start_ms - y.t_start_ms; });
       if (!lines.length) { var p = document.createElement("p"); p.className = "dim"; p.textContent = "Kein Transkript vorhanden."; box.appendChild(p); }
+      var secs = function (ms) { return (ms / 1000).toFixed(1).replace(".", ",") + " s"; };
+      var prev = null;
       lines.forEach(function (l) {
+        if (l.role === "marker") {
+          var mk = document.createElement("div"); mk.className = "gap warn";
+          mk.textContent = fmt(l.t_start_ms) + "  " + l.text + (prev && prev.t_end_ms != null ? " (nach " + secs(l.t_start_ms - prev.t_end_ms) + " Stille)" : "");
+          box.appendChild(mk); prev = l; return;
+        }
+        var gap = prev && prev.t_end_ms != null ? l.t_start_ms - prev.t_end_ms : null;
+        // Pause zwischen zwei Aeusserungen (ab 1,5 s) als eigene Zeile
+        if (gap != null && gap >= 1500) {
+          var g = document.createElement("div"); g.className = "gap"; g.textContent = "Pause " + secs(gap); box.appendChild(g);
+        }
         var d = document.createElement("div"); d.className = "line " + l.role;
         var w = document.createElement("div"); w.className = "who";
         w.textContent = l.role === "player" ? "Du" : (c.contact && c.contact.name) || "Kontakt";
         var ts = document.createElement("span"); ts.className = "ts"; ts.textContent = fmt(l.t_start_ms); w.appendChild(ts);
+        // Reaktionszeit des Gegenuebers nach deiner Aeusserung: unter 0,6 s oder Ueberlappung = zu frueh
+        if (l.role === "contact" && prev && prev.role === "player" && gap != null) {
+          var rt = document.createElement("span");
+          var early = gap < 600;
+          rt.className = "rt" + (early ? " early" : "");
+          rt.textContent = gap < 0 ? "fällt ins Wort (" + secs(-gap) + " Überlappung)" : "reagiert nach " + secs(gap) + (early ? ", zu früh" : "");
+          w.appendChild(rt);
+        }
         var t = document.createElement("div"); t.textContent = l.text;
         d.appendChild(w); d.appendChild(t); box.appendChild(d);
+        prev = l;
       });
       $("transcriptBox").open = false;
     }
