@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Cold Call</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --bg-elevated: #12121a;
+      --bg-input: #15151f;
+      --border: #24242f;
+      --text: #ffffff;
+      --text-muted: #9a9aa6;
+      --text-dim: #6b6b78;
+      --gold: #c9a84c;
+      --gold-soft: rgba(201, 168, 76, 0.14);
+      --orange: #f39c12;
+      --red: #e74c3c;
+      --red-soft: rgba(231, 76, 60, 0.14);
+      --green: #2ecc71;
+      --green-soft: rgba(46, 204, 113, 0.14);
+      --radius: 14px;
+      --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+    body { min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 28px); }
+    .app { width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .screen { display: none; flex-direction: column; gap: 18px; animation: fadeIn 0.3s ease; }
+    .screen.active { display: flex; }
+    h1 { margin: 8px 0 0; font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; text-align: center; }
+    h1 span { color: var(--gold); }
+    h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { text-align: center; font-size: 15px; color: var(--text-muted); margin: 0; line-height: 1.5; }
+    .card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+    .card.gold { border-left: 3px solid var(--gold); }
+    .label { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; }
+    .muted { color: var(--text-muted); }
+    .dim { color: var(--text-dim); }
+    p { margin: 0; line-height: 1.55; }
+
+    .btn { font: inherit; font-size: 16px; font-weight: 700; border: none; border-radius: 12px; padding: 15px 20px; min-height: 52px; cursor: pointer; width: 100%; transition: transform 0.1s, opacity 0.15s, filter 0.15s; -webkit-tap-highlight-color: transparent; }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: default; }
+    .btn-gold { background: var(--gold); color: #0a0a0f; }
+    .btn-green { background: var(--green); color: #0a0a0f; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); font-weight: 600; font-size: 14px; min-height: 44px; }
+
+    input[type=password] { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 12px; padding: 14px; outline: none; }
+    input[type=password]:focus { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .stat { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; padding: 12px 6px; text-align: center; }
+    .stat .n { font-size: 24px; font-weight: 800; }
+    .stat .t { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .stat.green .n { color: var(--green); }
+    .stat.orange .n { color: var(--orange); }
+    .stat.red .n { color: var(--red); }
+
+    .brief-row { display: grid; grid-template-columns: 96px 1fr; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 15px; }
+    .brief-row:last-child { border-bottom: none; }
+    .brief-row .k { color: var(--text-dim); font-size: 13px; padding-top: 1px; }
+    .pill { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 6px 10px; border-radius: 999px; }
+    .pill.gold { color: var(--gold); background: var(--gold-soft); }
+    .pill.green { color: var(--green); background: var(--green-soft); }
+    .pill.orange { color: var(--orange); background: rgba(243, 156, 18, 0.14); }
+    .pill.red { color: var(--red); background: var(--red-soft); }
+
+    /* Call */
+    .call { min-height: calc(100dvh - 120px); justify-content: space-between; }
+    .call-top { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 24px; }
+    .call-status { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+    .avatar-wrap { position: relative; width: 168px; height: 168px; margin: 18px 0 8px; }
+    .avatar { position: absolute; inset: 14px; border-radius: 50%; background: radial-gradient(circle at 30% 25%, #2a2a38, #15151f 70%); border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 800; color: var(--gold); letter-spacing: 0.02em; }
+    .ring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--gold); opacity: 0; transform: scale(0.9); }
+    .speaking .ring { animation: pulse 1.1s ease-out infinite; }
+    .speaking .ring.r2 { animation-delay: 0.55s; }
+    .ringing .ring { animation: pulse 1.6s ease-out infinite; border-color: var(--text-dim); }
+    .contact-name { font-size: 26px; font-weight: 800; }
+    .contact-role { font-size: 15px; color: var(--text-muted); }
+    .timer { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--text-muted); margin-top: 4px; }
+    .mic { width: 100%; max-width: 260px; margin: 0 auto; }
+    .mic-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+    .mic-bar { height: 6px; border-radius: 999px; background: var(--bg-elevated); border: 1px solid var(--border); overflow: hidden; }
+    .mic-bar > div { height: 100%; width: 0%; background: var(--green); transition: width 0.08s linear; }
+    .hangup { width: 84px; height: 84px; border-radius: 50%; border: none; background: var(--red); color: #fff; margin: 0 auto; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 8px 24px rgba(231,76,60,0.35); -webkit-tap-highlight-color: transparent; }
+    .hangup:active { transform: scale(0.95); }
+    .hangup svg { width: 38px; height: 38px; }
+    .hangup-label { text-align: center; font-size: 13px; color: var(--text-muted); margin-top: 8px; }
+
+    /* Ende */
+    .result-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .result-title { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+    .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; padding: 6px 0; }
+    .kv .k { color: var(--text-muted); }
+    details summary { cursor: pointer; color: var(--gold); font-weight: 600; font-size: 14px; list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+    .transcript { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .line { font-size: 14px; line-height: 1.5; }
+    .line .who { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 2px; }
+    .line.player .who { color: var(--gold); }
+    .line .ts { color: var(--text-dim); font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+
+    .overlay { position: fixed; inset: 0; background: rgba(10, 10, 15, 0.8); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; }
+    .overlay.show { display: flex; }
+    .spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--gold); animation: spin 0.8s linear infinite; }
+    .overlay p { color: var(--text-muted); font-size: 14px; }
+    .error { display: none; padding: 12px 14px; border-radius: 10px; background: var(--red-soft); border: 1px solid rgba(231,76,60,0.4); color: #ffb3ab; font-size: 14px; line-height: 1.5; }
+    .error.show { display: block; }
+    footer { text-align: center; font-size: 12px; color: var(--text-dim); padding-top: 8px; }
+
+    @keyframes pulse { 0% { opacity: 0.8; transform: scale(0.88); } 100% { opacity: 0; transform: scale(1.12); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .speaking .ring { opacity: 0.8; transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="error" id="error" role="alert"></div>
+
+    <!-- Login -->
+    <section class="screen" id="screen-login">
+      <h1>Cold <span>Call</span></h1>
+      <p class="sub">Echte Gespräche, echte Einwände. Nur mit Passwort.</p>
+      <form class="card" id="loginForm" autocomplete="on">
+        <div class="label">Zugang</div>
+        <input type="password" id="password" placeholder="Passwort" autocomplete="current-password" required>
+        <div style="height:12px"></div>
+        <button class="btn btn-gold" id="loginBtn" type="submit">Anmelden</button>
+      </form>
+    </section>
+
+    <!-- Start -->
+    <section class="screen" id="screen-start">
+      <h1>Cold <span>Call</span></h1>
+      <p class="sub">Ruf an, finde den Bedarf, hol dir den Termin.</p>
+      <div class="stats">
+        <div class="stat"><div class="n" id="stCalls">0</div><div class="t">Calls</div></div>
+        <div class="stat green"><div class="n" id="stAppts">0</div><div class="t">Termine</div></div>
+        <div class="stat orange"><div class="n" id="stCallbacks">0</div><div class="t">Rückrufe</div></div>
+        <div class="stat red"><div class="n" id="stRejects">0</div><div class="t">Absagen</div></div>
+      </div>
+      <div class="card">
+        <p class="muted" style="font-size:14px">Du bekommst ein kurzes Briefing und rufst dann per Mikrofon an. Dein Gegenüber reagiert in Echtzeit, kann dich unterbrechen und auflegen. Tipp: Kopfhörer verbessern die Tonqualität.</p>
+      </div>
+      <div class="error" id="sandboxNote" style="display:none"></div>
+      <button class="btn btn-gold" id="nextCallBtn" type="button">Nächster Call</button>
+      <button class="btn btn-ghost" id="logoutBtn" type="button">Abmelden</button>
+    </section>
+
+    <!-- Briefing -->
+    <section class="screen" id="screen-briefing">
+      <div class="label" style="margin:0">Briefing</div>
+      <h2 id="bCompany"></h2>
+      <div class="card gold">
+        <div class="brief-row"><div class="k">Branche</div><div id="bIndustry"></div></div>
+        <div class="brief-row"><div class="k">Größe</div><div id="bSize"></div></div>
+        <div class="brief-row"><div class="k">Kontakt</div><div id="bContact"></div></div>
+        <div class="brief-row"><div class="k">Du verkaufst</div><div><b id="bOffer"></b><div class="muted" id="bPitch" style="font-size:14px;margin-top:4px"></div></div></div>
+        <div class="brief-row"><div class="k">Ziel</div><div id="bGoal"></div></div>
+      </div>
+      <div><span class="pill gold" id="bRoute"></span></div>
+      <p class="dim" style="font-size:13px">Maximal <span id="bMax">5</span> Minuten. Beim Tippen auf "Wählen" fragt dein Browser nach dem Mikrofon.</p>
+      <button class="btn btn-green" id="dialBtn" type="button">Wählen</button>
+      <button class="btn btn-ghost" id="skipBtn" type="button">Anderen Kontakt</button>
+    </section>
+
+    <!-- Call -->
+    <section class="screen call" id="screen-call">
+      <div class="call-top">
+        <div class="call-status" id="callStatus">Wählt …</div>
+        <div class="avatar-wrap" id="avatarWrap"><div class="ring"></div><div class="ring r2"></div><div class="avatar" id="avatar">?</div></div>
+        <div class="contact-name" id="callName"></div>
+        <div class="contact-role" id="callRole"></div>
+        <div class="timer" id="callTimer">00:00</div>
+      </div>
+      <div class="mic">
+        <div class="mic-label"><span>Dein Mikrofon</span><span id="micState">aus</span></div>
+        <div class="mic-bar"><div id="micFill"></div></div>
+      </div>
+      <div>
+        <button class="hangup" id="hangupBtn" type="button" aria-label="Auflegen">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+        </button>
+        <div class="hangup-label">Auflegen</div>
+      </div>
+    </section>
+
+    <!-- Ende -->
+    <section class="screen" id="screen-end">
+      <div class="result-head">
+        <span class="pill" id="endPill"></span>
+        <div class="result-title" id="endTitle"></div>
+        <p class="muted" id="endText" style="text-align:center"></p>
+      </div>
+      <div class="card">
+        <div class="kv"><span class="k">Gesprächspartner</span><span id="endContact"></span></div>
+        <div class="kv"><span class="k">Dauer</span><span id="endDuration"></span></div>
+        <div class="kv" id="endApptRow" style="display:none"><span class="k">Termin</span><span id="endAppt"></span></div>
+        <div class="kv" id="endCallbackRow" style="display:none"><span class="k">Rückruf</span><span id="endCallback"></span></div>
+      </div>
+      <div class="card">
+        <div class="label">Bewertung</div>
+        <p class="muted" style="font-size:14px">Die ausführliche Bewertung mit Rubrik und Kennzahlen kommt in Phase 2. Sag mir bis dahin, wie sich das Gespräch angefühlt hat.</p>
+      </div>
+      <div class="card">
+        <details id="transcriptBox">
+          <summary>Transkript anzeigen</summary>
+          <div class="transcript" id="transcript"></div>
+        </details>
+      </div>
+      <button class="btn btn-gold" id="againBtn" type="button">Nächster Call</button>
+    </section>
+
+    <footer>Cold-Call-Simulator · Phase 1</footer>
+  </div>
+
+  <div class="overlay" id="overlay" aria-live="polite"><div class="spinner"></div><p id="overlayText"></p></div>
+  <audio id="remoteAudio" autoplay playsinline></audio>
+
+  <script>
+    // ---------- Konfiguration ----------
+    // API-Basis aus der eigenen URL ableiten (/cold-call-app -> /cold-call). Fallback: Produktions-URL.
+    var API_URL = (function () {
+      try {
+        var u = new URL(window.location.href);
+        if (/cold-call-app/.test(u.pathname)) return u.origin + u.pathname.replace(/cold-call-app.*$/, "cold-call");
+      } catch (e) {}
+      return "https://n8n.joel-fischer.de/webhook/cold-call";
+    })();
+    var OPENAI_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
+    // n8n liefert Webhook-HTML mit "Content-Security-Policy: sandbox" aus (ohne allow-same-origin).
+    // Dann ist window.origin "null", und Safari verweigert getUserMedia mit TypeError.
+    var SANDBOXED = (function () { try { return window.origin === "null"; } catch (e) { return true; } })();
+    var SANDBOX_HINT = "Diese Adresse läuft in der Sicherheits-Sandbox von n8n. Dort blockiert Safari das Mikrofon und die Anmeldung wird nicht gespeichert. Bitte öffne die Webapp über ihre eigene Adresse (siehe README, Abschnitt Hosting).";
+    var HARD_STOP_GRACE_S = 15;
+    var MIN_RING_MS = 2600;
+
+    // ---------- Zustand ----------
+    var $ = function (id) { return document.getElementById(id); };
+    var password = "";
+    var stats = { calls: 0, appointments: 0, callbacks: 0, rejects: 0 };
+    var previousCalls = [];
+    var current = null;   // Antwort von start_call
+    var call = null;      // laufender Call
+
+    function store(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
+    function load(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+
+    function showScreen(name) {
+      ["login", "start", "briefing", "call", "end"].forEach(function (s) { $("screen-" + s).classList.toggle("active", s === name); });
+      window.scrollTo({ top: 0 });
+    }
+    function setLoading(on, text) { $("overlayText").textContent = text || ""; $("overlay").classList.toggle("show", on); }
+    function showError(msg) { var e = $("error"); e.textContent = msg; e.classList.add("show"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    function hideError() { $("error").classList.remove("show"); }
+    function fmt(ms) { var s = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+
+    // ---------- API ----------
+    async function apiCall(payload) {
+      var body = Object.assign({ password: password }, payload);
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 45000);
+      try {
+        var res = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+        var data = null;
+        try { data = await res.json(); } catch (e) {}
+        if (res.status === 401) { var err = new Error((data && data.error) || "Falsches Passwort."); err.status = 401; throw err; }
+        if (!res.ok || !data || data.ok === false) { var e2 = new Error((data && data.error) || ("Der Server hat mit HTTP " + res.status + " geantwortet.")); e2.status = res.status; throw e2; }
+        return data;
+      } catch (e) {
+        if (e && e.name === "AbortError") throw new Error("Zeitüberschreitung. Bitte versuche es noch einmal.");
+        throw e;
+      } finally { clearTimeout(timer); }
+    }
+
+    // ---------- Login ----------
+    async function login(pw) {
+      hideError();
+      password = pw;
+      setLoading(true, "Prüfe Zugang …");
+      try {
+        await apiCall({ action: "ping" });
+        store("cc_pw", pw);
+        renderStats();
+        showScreen("start");
+      } catch (e) {
+        password = "";
+        store("cc_pw", null);
+        showScreen("login");
+        showError(e.status === 401 ? "Das Passwort stimmt nicht." : ("Anmeldung nicht möglich. " + e.message));
+      } finally { setLoading(false); }
+    }
+
+    function renderStats() {
+      $("stCalls").textContent = stats.calls; $("stAppts").textContent = stats.appointments;
+      $("stCallbacks").textContent = stats.callbacks; $("stRejects").textContent = stats.rejects;
+    }
+
+    // ---------- Briefing ----------
+    async function nextCall() {
+      hideError();
+      setLoading(true, "Suche den nächsten Kontakt …");
+      try {
+        current = await apiCall({ action: "start_call", previous_calls: previousCalls.slice(-3) });
+        renderBriefing(current);
+        showScreen("briefing");
+      } catch (e) {
+        if (e.status === 401) { store("cc_pw", null); showScreen("login"); }
+        showError("Es konnte kein Call vorbereitet werden. " + e.message);
+      } finally { setLoading(false); }
+    }
+
+    function renderBriefing(d) {
+      var b = d.briefing;
+      $("bCompany").textContent = b.company;
+      $("bIndustry").textContent = b.industry;
+      $("bSize").textContent = b.size;
+      $("bContact").textContent = b.contact_hint;
+      $("bOffer").textContent = b.offer;
+      $("bPitch").textContent = b.offer_pitch;
+      $("bGoal").textContent = b.goal;
+      $("bRoute").textContent = b.starts_with_gatekeeper ? "Du erreichst zuerst das Vorzimmer" : "Du landest direkt beim Entscheider";
+      $("bMax").textContent = Math.round((d.max_duration_seconds || 300) / 60);
+    }
+
+    // ---------- Töne (synthetisch, WebAudio) ----------
+    var audioCtx = null;
+    function ensureAudioCtx() {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx && AC) audioCtx = new AC();
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+      return audioCtx;
+    }
+    function beep(freq, startS, durS, gain) {
+      if (!audioCtx) return;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      var t0 = audioCtx.currentTime + startS;
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain || 0.12, t0 + 0.02);
+      g.gain.setValueAtTime(gain || 0.12, t0 + durS - 0.03); g.gain.linearRampToValueAtTime(0, t0 + durS);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t0); o.stop(t0 + durS + 0.05);
+    }
+    var ringTimer = null;
+    function startRinging() { // Deutsches Freizeichen: 425 Hz, 1 s Ton, 4 s Pause
+      stopRinging(); beep(425, 0.05, 1.0);
+      ringTimer = setInterval(function () { beep(425, 0, 1.0); }, 5000);
+    }
+    function stopRinging() { if (ringTimer) clearInterval(ringTimer); ringTimer = null; }
+    function playBusy() { for (var i = 0; i < 4; i++) beep(425, i * 0.96, 0.48, 0.1); } // Besetztzeichen
+    function playHold() { var notes = [523, 659, 784, 659]; for (var i = 0; i < 8; i++) beep(notes[i % 4], i * 0.45, 0.35, 0.06); }
+
+    // ---------- Call ----------
+    var MIC_CONSTRAINTS = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+
+    function micErrorText(e) {
+      var name = (e && e.name) || "UnbekannterFehler";
+      var msg = (e && e.message) || "";
+      var hint = {
+        NotAllowedError: "Der Browser oder macOS hat den Zugriff verweigert. Safari: Safari > Einstellungen für diese Website > Mikrofon auf Erlauben. macOS: Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon > Safari einschalten. Danach die Seite neu laden.",
+        NotFoundError: "Es wurde kein Mikrofon gefunden. Prüfe, ob ein Mikrofon angeschlossen und in den Systemeinstellungen als Eingabe gewählt ist.",
+        NotReadableError: "Das Mikrofon ist belegt oder liefert keinen Ton. Schließe andere Apps, die es nutzen (Zoom, Teams, FaceTime), und versuche es erneut.",
+        OverconstrainedError: "Das Mikrofon unterstützt die angeforderten Einstellungen nicht.",
+        SecurityError: "Der Browser erlaubt auf dieser Seite keinen Mikrofonzugriff (Sicherheitsrichtlinie).",
+        AbortError: "Der Mikrofonzugriff wurde abgebrochen. Bitte erneut auf Wählen tippen.",
+        TypeError: "Der Browser unterstützt den Mikrofonzugriff hier nicht."
+      }[name] || "Bitte erlaube den Mikrofonzugriff und tippe erneut auf Wählen.";
+      return "Mikrofon nicht verfügbar. " + hint + " (Fehler: " + name + (msg ? ": " + msg : "") + ")";
+    }
+
+    async function dial() {
+      hideError();
+      if (!current || (call && !call.ended)) return;
+      if (SANDBOXED) {
+        console.error("Seite laeuft in einer Sandbox (window.origin = null), Mikrofon nicht moeglich.");
+        showError("Mikrofon nicht verfügbar. " + SANDBOX_HINT + " (Fehler: Sandbox, window.origin = null)");
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        console.error("getUserMedia nicht verfügbar", { secureContext: window.isSecureContext, userAgent: navigator.userAgent });
+        showError("Mikrofon nicht verfügbar. Der Browser bietet hier keinen Mikrofonzugriff an (Fehler: navigator.mediaDevices fehlt, sicherer Kontext: " + window.isSecureContext + ").");
+        return;
+      }
+
+      // getUserMedia als ALLERERSTES und synchron im Click-Handler starten (Safari verlangt die Nutzergeste
+      // unmittelbar). Erst danach AudioContext und Audio-Element entsperren, dann auf das Mikrofon warten.
+      var micPromise = navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+      ensureAudioCtx();
+      var audioEl = $("remoteAudio");
+      try { audioEl.muted = false; } catch (e) {}
+
+      var stream;
+      try {
+        stream = await micPromise;
+      } catch (e) {
+        console.error("getUserMedia fehlgeschlagen:", e && e.name, e && e.message, e);
+        showError(micErrorText(e));
+        return;
+      }
+
+      call = {
+        startedAt: null, dialAt: Date.now(), stream: stream, pc: null, dc: null,
+        transcript: [], playerItems: {}, contactItems: {},
+        outcome: { appointment: false, appointment_data: null, end_reason: null, callback_when: null },
+        endedBy: null, ended: false, contactSpeaking: false, pendingHangup: false,
+        role: current.role || "decision_maker", contact: current.contact, timers: [], raf: null
+      };
+      renderCallScreen("Wählt …", true);
+      showScreen("call");
+      startRinging();
+      startMicMeter(stream);
+      requestWakeLock();
+
+      try {
+        var secret = current.client_secret;
+        if (!secret || !current.expires_at || current.expires_at * 1000 - Date.now() < 30000) {
+          var fresh = await apiCall({ action: "connect", scenario_private_token: current.scenario_private_token, role: call.role });
+          secret = fresh.client_secret; current.expires_at = fresh.expires_at;
+        }
+        await connectRealtime(secret, stream);
+      } catch (e) {
+        stopRinging();
+        endCall("connection_failed", "Die Verbindung konnte nicht aufgebaut werden. " + (e.message || ""));
+      }
+    }
+
+    function renderCallScreen(status, ringing) {
+      $("callStatus").textContent = status;
+      $("avatar").textContent = (call && call.contact && call.contact.initials) || "?";
+      $("callName").textContent = (call && call.contact && call.contact.name) || "";
+      $("callRole").textContent = (call && call.contact && call.contact.role) || "";
+      $("avatarWrap").classList.toggle("ringing", !!ringing);
+      $("callTimer").textContent = "00:00";
+    }
+
+    async function connectRealtime(secret, stream) {
+      var pc = new RTCPeerConnection();
+      call.pc = pc;
+      var audioEl = $("remoteAudio");
+      pc.ontrack = function (e) {
+        audioEl.srcObject = e.streams[0];
+        var p = audioEl.play(); if (p && p.catch) p.catch(function () {});
+      };
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      var dc = pc.createDataChannel("oai-events");
+      call.dc = dc;
+      dc.addEventListener("message", function (m) { try { onEvent(JSON.parse(m.data)); } catch (e) {} });
+      pc.addEventListener("connectionstatechange", function () {
+        if (!call || call.ended) return;
+        if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          endCall("connection_lost", "Die Verbindung ist abgebrochen. Das Transkript bis dahin bleibt erhalten.");
+        }
+      });
+
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      var res = await fetch(OPENAI_CALLS_URL, { method: "POST", body: offer.sdp, headers: { Authorization: "Bearer " + secret, "Content-Type": "application/sdp" } });
+      if (!res.ok) throw new Error("OpenAI hat die Verbindung abgelehnt (HTTP " + res.status + ").");
+      await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
+    }
+
+    function sendEvent(obj) { if (call && call.dc && call.dc.readyState === "open") call.dc.send(JSON.stringify(obj)); }
+
+    function pickUp() {
+      // Mindestens ein Freizeichen klingeln lassen, dann "abheben" und begruessen lassen.
+      var wait = Math.max(0, MIN_RING_MS - (Date.now() - call.dialAt));
+      setTimeout(function () {
+        if (!call || call.ended) return;
+        stopRinging();
+        call.startedAt = Date.now();
+        $("avatarWrap").classList.remove("ringing");
+        $("callStatus").textContent = call.role === "gatekeeper" ? "Vorzimmer" : "Entscheider";
+        startCallTimer();
+        sendEvent({ type: "response.create" });
+      }, wait);
+    }
+
+    function rel() { return call && call.startedAt ? Date.now() - call.startedAt : 0; }
+    function speaker() { return call.role === "gatekeeper" ? "gatekeeper" : "decision_maker"; }
+
+    function onEvent(ev) {
+      if (!call || call.ended) return;
+      switch (ev.type) {
+        case "session.created":
+          pickUp();
+          break;
+        case "input_audio_buffer.speech_started":
+          call.lastActivity = Date.now();
+          call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
+          break;
+        case "input_audio_buffer.speech_stopped":
+          if (call.playerItems[ev.item_id]) call.playerItems[ev.item_id].t_end_ms = rel();
+          break;
+        case "conversation.item.input_audio_transcription.completed":
+          var it = call.playerItems[ev.item_id] || (call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), t_start_ms: rel(), t_end_ms: rel(), item_id: ev.item_id });
+          it.text = String(ev.transcript || "").trim();
+          if (it.text && call.transcript.indexOf(it) < 0) call.transcript.push(it);
+          break;
+        case "response.output_audio_transcript.delta":
+          if (!call.contactItems[ev.item_id]) {
+            var ci = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
+            call.contactItems[ev.item_id] = ci; call.transcript.push(ci); call.lastContact = ci;
+          }
+          call.contactItems[ev.item_id].text += ev.delta || "";
+          break;
+        case "response.output_audio_transcript.done":
+          var c = call.contactItems[ev.item_id];
+          if (!c) {
+            c = { role: "contact", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
+            call.contactItems[ev.item_id] = c; call.transcript.push(c); call.lastContact = c;
+          }
+          c.text = String(ev.transcript || c.text).trim();
+          if (c.t_end_ms == null) c.t_end_ms = rel();
+          break;
+        case "output_audio_buffer.started":
+          setContactSpeaking(true);
+          call.lastActivity = Date.now();
+          break;
+        case "output_audio_buffer.stopped":
+        case "output_audio_buffer.cleared":
+          setContactSpeaking(false);
+          call.lastActivity = Date.now();
+          if (call.lastContact) call.lastContact.t_end_ms = rel();
+          if (call.pendingHangup) finishContactHangup();
+          break;
+        case "response.done":
+          handleFunctionCalls(ev.response);
+          break;
+        case "error":
+          console.warn("Realtime-Fehler", ev.error);
+          break;
+      }
+    }
+
+    function setContactSpeaking(on) {
+      call.contactSpeaking = on;
+      $("avatarWrap").classList.toggle("speaking", on);
+    }
+
+    function handleFunctionCalls(response) {
+      var outputs = (response && response.output) || [];
+      var calls = outputs.filter(function (o) { return o.type === "function_call"; });
+      if (!calls.length) return;
+      var needsResponse = false;
+      calls.forEach(function (fc) {
+        var args = {};
+        try { args = JSON.parse(fc.arguments || "{}"); } catch (e) {}
+        var result = { ok: true };
+        if (fc.name === "set_appointment") {
+          call.outcome.appointment = true;
+          call.outcome.appointment_data = args;
+          needsResponse = true;
+        } else if (fc.name === "end_call") {
+          call.outcome.end_reason = args.reason || "polite_decline";
+          // Hat das Gegenueber mit "appointment" aufgelegt, ohne vorher set_appointment aufzurufen, gilt der Termin trotzdem.
+          if (args.reason === "appointment" && !call.outcome.appointment) {
+            call.outcome.appointment = true;
+            call.outcome.appointment_data = { day: args.day || "", time: args.time || "", topic: "", via: "end_call" };
+          }
+          if (args.callback_when) call.outcome.callback_when = args.callback_when;
+          call.pendingHangup = true;
+        } else if (fc.name === "transfer_to_decision_maker") {
+          result = { ok: false, info: "Durchstellen kommt in Phase 2" };
+          needsResponse = true;
+        }
+        sendEvent({ type: "conversation.item.create", item: { type: "function_call_output", call_id: fc.call_id, output: JSON.stringify(result) } });
+      });
+      if (call.pendingHangup) {
+        // Abschiedssatz noch ausspielen lassen, dann auflegen.
+        if (!call.contactSpeaking) setTimeout(finishContactHangup, 900);
+        call.timers.push(setTimeout(finishContactHangup, 6000));
+      } else if (needsResponse) {
+        sendEvent({ type: "response.create" });
+      }
+    }
+
+    function finishContactHangup() {
+      if (!call || call.ended) return;
+      playBusy();
+      endCall("contact");
+    }
+
+    function startCallTimer() {
+      var max = (current.max_duration_seconds || 300) * 1000;
+      var timeUpSent = false;
+      call.timers.push(setInterval(function () {
+        if (!call || call.ended) return;
+        var t = rel();
+        $("callTimer").textContent = fmt(t);
+        if (!timeUpSent && t >= max) {
+          timeUpSent = true;
+          sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.time_up_message || "Die Zeit ist um. Verabschiede dich und rufe end_call auf." }] } });
+          sendEvent({ type: "response.create" });
+        }
+        if (t >= max + HARD_STOP_GRACE_S * 1000) endCall("timeout");
+        // Schweigen melden (semantic_vad hat keinen eigenen Idle-Timer). Nur wenn gerade niemand spricht.
+        var nudgeMs = (current.silence_nudge_seconds || 0) * 1000;
+        if (current.silence_message && nudgeMs && !call.contactSpeaking && !call.pendingHangup &&
+            Date.now() - (call.lastActivity || call.startedAt) > nudgeMs) {
+          call.lastActivity = Date.now();
+          sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.silence_message }] } });
+          sendEvent({ type: "response.create" });
+        }
+      }, 250));
+    }
+
+    function startMicMeter(stream) {
+      try {
+        var ctx = ensureAudioCtx(); if (!ctx) return;
+        var src = ctx.createMediaStreamSource(stream);
+        var an = ctx.createAnalyser(); an.fftSize = 512;
+        src.connect(an);
+        var buf = new Uint8Array(an.fftSize);
+        $("micState").textContent = "an";
+        var tick = function () {
+          if (!call || call.ended) return;
+          an.getByteTimeDomainData(buf);
+          var sum = 0; for (var i = 0; i < buf.length; i++) { var v = (buf[i] - 128) / 128; sum += v * v; }
+          var rms = Math.sqrt(sum / buf.length);
+          $("micFill").style.width = Math.min(100, Math.round(rms * 400)) + "%";
+          call.raf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (e) { $("micState").textContent = "unbekannt"; }
+    }
+
+    var wakeLock = null;
+    function requestWakeLock() { try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {} }
+    function releaseWakeLock() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+    function endCall(endedBy, errorText) {
+      if (!call || call.ended) return;
+      call.ended = true;
+      call.endedBy = endedBy;
+      call.durationMs = call.startedAt ? Date.now() - call.startedAt : 0;
+      stopRinging();
+      call.timers.forEach(function (t) { clearInterval(t); clearTimeout(t); });
+      if (call.raf) cancelAnimationFrame(call.raf);
+      try { if (call.dc) call.dc.close(); } catch (e) {}
+      try { if (call.pc) call.pc.close(); } catch (e) {}
+      try { call.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      try { var a = $("remoteAudio"); a.pause(); a.srcObject = null; } catch (e) {}
+      releaseWakeLock();
+      $("avatarWrap").classList.remove("speaking", "ringing");
+      $("micFill").style.width = "0%"; $("micState").textContent = "aus";
+      $("callStatus").textContent = "Beendet";
+
+      // Nie verbunden: kein Call zaehlen, zurueck zum Briefing.
+      if (!call.startedAt) {
+        showScreen("briefing");
+        if (errorText) showError(errorText);
+        return;
+      }
+      var result = resultOf(call);
+      stats.calls++;
+      if (result === "appointment_set") stats.appointments++;
+      else if (result === "callback") stats.callbacks++;
+      else stats.rejects++;
+      renderStats();
+      previousCalls.push({ offer: current.scenario_public.offer_key, industry: current.scenario_public.industry_key, objections: current.scenario_public.objection_keys });
+      previousCalls = previousCalls.slice(-3);
+      call.result = result;
+      current.lastCall = call; // fuer die Bewertung in Phase 2
+      renderEnd(call, result);
+      showScreen("end");
+      if (errorText) showError(errorText);
+    }
+
+    function resultOf(c) {
+      if (c.outcome.appointment) return "appointment_set";
+      if (c.outcome.end_reason === "callback" && c.outcome.callback_when) return "callback";
+      if (c.endedBy === "contact") return "rejected";
+      return "hung_up";
+    }
+
+    var RESULT_TEXT = {
+      appointment_set: { pill: "green", label: "Erfolg", title: "Termin vereinbart" },
+      callback: { pill: "orange", label: "Teilerfolg", title: "Rückruf vereinbart" },
+      rejected: { pill: "red", label: "Kein Termin", title: "Abgelehnt" },
+      hung_up: { pill: "red", label: "Beendet", title: "Aufgelegt" }
+    };
+    var REASON_TEXT = {
+      appointment: "Dein Gegenüber hat den Termin bestätigt und das Gespräch beendet.",
+      polite_decline: "Dein Gegenüber hat freundlich abgelehnt.",
+      annoyed: "Dein Gegenüber war genervt und hat aufgelegt.",
+      no_time: "Dein Gegenüber musste weiter.",
+      callback: "Dein Gegenüber möchte später noch einmal angerufen werden."
+    };
+
+    function renderEnd(c, result) {
+      var r = RESULT_TEXT[result];
+      var pill = $("endPill"); pill.className = "pill " + r.pill; pill.textContent = r.label;
+      $("endTitle").textContent = r.title;
+      var text = c.endedBy === "player" ? "Du hast aufgelegt." :
+        c.endedBy === "timeout" ? "Die maximale Gesprächszeit war erreicht." :
+        c.endedBy === "connection_lost" ? "Die Verbindung ist abgebrochen." :
+        (REASON_TEXT[c.outcome.end_reason] || "");
+      $("endText").textContent = text;
+      $("endContact").textContent = (c.contact && c.contact.name) + ", " + (c.contact && c.contact.role);
+      $("endDuration").textContent = fmt(c.durationMs);
+      var a = c.outcome.appointment_data;
+      $("endApptRow").style.display = a ? "flex" : "none";
+      if (a) $("endAppt").textContent = ([a.day, a.time].filter(Boolean).join(", ") || "zugesagt") + (a.topic ? " (" + a.topic + ")" : "");
+      $("endCallbackRow").style.display = c.outcome.callback_when ? "flex" : "none";
+      if (c.outcome.callback_when) $("endCallback").textContent = c.outcome.callback_when;
+
+      var box = $("transcript"); box.innerHTML = "";
+      var lines = c.transcript.filter(function (l) { return l.text; }).sort(function (x, y) { return x.t_start_ms - y.t_start_ms; });
+      if (!lines.length) { var p = document.createElement("p"); p.className = "dim"; p.textContent = "Kein Transkript vorhanden."; box.appendChild(p); }
+      lines.forEach(function (l) {
+        var d = document.createElement("div"); d.className = "line " + l.role;
+        var w = document.createElement("div"); w.className = "who";
+        w.textContent = l.role === "player" ? "Du" : (c.contact && c.contact.name) || "Kontakt";
+        var ts = document.createElement("span"); ts.className = "ts"; ts.textContent = fmt(l.t_start_ms); w.appendChild(ts);
+        var t = document.createElement("div"); t.textContent = l.text;
+        d.appendChild(w); d.appendChild(t); box.appendChild(d);
+      });
+      $("transcriptBox").open = false;
+    }
+
+    // ---------- Events ----------
+    $("loginForm").addEventListener("submit", function (e) { e.preventDefault(); var pw = $("password").value; if (pw) login(pw); });
+    $("nextCallBtn").addEventListener("click", nextCall);
+    $("againBtn").addEventListener("click", function () { showScreen("start"); nextCall(); });
+    $("skipBtn").addEventListener("click", nextCall);
+    $("dialBtn").addEventListener("click", dial);
+    $("hangupBtn").addEventListener("click", function () { endCall("player"); });
+    $("logoutBtn").addEventListener("click", function () { password = ""; store("cc_pw", null); $("password").value = ""; showScreen("login"); });
+    window.addEventListener("pagehide", function () { if (call && !call.ended) endCall("player"); });
+
+    // ---------- Start ----------
+    if (SANDBOXED) { var sn = $("sandboxNote"); sn.textContent = SANDBOX_HINT; sn.style.display = "block"; }
+
+    (async function init() {
+      var saved = load("cc_pw");
+      if (saved) { login(saved); return; }
+      // Ist die Passwortpruefung serverseitig abgeschaltet (Testphase), direkt zum Start.
+      try {
+        var r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ping", password: "" }) });
+        var d = await r.json().catch(function () { return null; });
+        if (r.ok && d && d.auth_required === false) { password = ""; $("logoutBtn").style.display = "none"; renderStats(); showScreen("start"); return; }
+      } catch (e) {}
+      showScreen("login");
+    })();
+  </script>
+</body>
+</html>
