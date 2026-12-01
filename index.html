@@ -232,7 +232,9 @@
     var API_URL = (function () {
       try {
         var u = new URL(window.location.href);
-        if (/cold-call-app/.test(u.pathname)) return u.origin + u.pathname.replace(/cold-call-app.*$/, "cold-call");
+        // Nur auf n8n ableiten (/webhook/cold-call-app oder /webhook-test/cold-call-app). Auf GitHub Pages heisst der
+        // Pfad ebenfalls /cold-call-app/, dort gilt die feste API-URL.
+        if (/\/webhook(-test)?\/cold-call-app/.test(u.pathname)) return u.origin + u.pathname.replace(/cold-call-app.*$/, "cold-call");
       } catch (e) {}
       return "https://n8n.joel-fischer.de/webhook/cold-call";
     })();
