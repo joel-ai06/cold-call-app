@@ -500,6 +500,7 @@
           break;
         case "input_audio_buffer.speech_started":
           call.playerSpeaking = true;
+          call.silenceNudges = 0; // Zaehler "Stille-Hinweise seit der letzten Aeusserung des Spielers"
           call.lastActivity = Date.now();
           call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
           break;
@@ -626,8 +627,10 @@
         if (current.silence_message && nudgeMs && !call.contactSpeaking && !call.playerSpeaking && !call.responding && !call.pendingHangup &&
             Date.now() - (call.lastActivity || call.startedAt) > nudgeMs) {
           call.lastActivity = Date.now();
-          call.transcript.push({ role: "marker", kind: "silence", text: "Stille-Hinweis an das Gegenüber", t_start_ms: rel(), t_end_ms: rel() });
-          sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.silence_message }] } });
+          call.silenceNudges = (call.silenceNudges || 0) + 1;
+          var finalNudge = call.silenceNudges >= 2 && current.silence_message_final;
+          call.transcript.push({ role: "marker", kind: "silence", text: finalNudge ? "Zweiter Stille-Hinweis, Gegenüber legt auf" : "Stille-Hinweis an das Gegenüber", t_start_ms: rel(), t_end_ms: rel() });
+          sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: finalNudge ? current.silence_message_final : current.silence_message }] } });
           sendEvent({ type: "response.create" });
         }
       }, 250));
