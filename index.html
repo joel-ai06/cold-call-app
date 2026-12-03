@@ -111,6 +111,7 @@
     .line .rt.early { color: var(--orange); }
     .gap { font-size: 12px; color: var(--text-dim); text-align: center; border-top: 1px dashed var(--border); padding-top: 6px; }
     .gap.warn { color: var(--orange); }
+    .gap.warn.ok { color: var(--green); }
 
     .overlay { position: fixed; inset: 0; background: rgba(10, 10, 15, 0.8); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; }
     .overlay.show { display: flex; }
@@ -517,6 +518,7 @@
           var it = call.playerItems[ev.item_id] || (call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), t_start_ms: rel(), t_end_ms: rel(), item_id: ev.item_id });
           it.text = String(ev.transcript || "").trim();
           if (it.text && call.transcript.indexOf(it) < 0) call.transcript.push(it);
+          if (it.text) scheduleJudge();
           break;
         case "response.output_audio_transcript.delta":
           if (!call.contactItems[ev.item_id]) {
@@ -566,6 +568,94 @@
       $("avatarWrap").classList.toggle("speaking", on);
     }
 
+    // ---------- Gesprächszug bewerten (im Hintergrund) ----------
+    // Nach jeder Aeusserung des Spielers bewertet n8n (judge_turn): Hat das Gegenueber ein Bedenken geaeussert, und ist
+    // der Spieler darauf eingegangen? War er unverschaemt? Daraus fuehrt der Browser die Zaehler und schickt dem
+    // Gegenueber Notizen. Das Gespraech wartet nie auf die Bewertung.
+    function scheduleJudge() {
+      if (!current.judge_enabled || !current.notes) return;
+      clearTimeout(call.judgeTimer);
+      call.judgeTimer = setTimeout(runJudge, 1200);
+      call.timers.push(call.judgeTimer);
+    }
+
+    function runJudge() {
+      if (!call || call.ended) return;
+      var players = call.transcript.filter(function (l) { return l.role === "player" && l.text && !l.judged; })
+        .sort(function (a, b) { return a.t_start_ms - b.t_start_ms; });
+      if (!players.length) return;
+      var firstT = players[0].t_start_ms;
+      var before = call.transcript.filter(function (l) { return l.role === "contact" && l.text && l.t_start_ms <= firstT; })
+        .sort(function (a, b) { return a.t_start_ms - b.t_start_ms; });
+      var contact = before.length ? before[before.length - 1] : null;
+      players.forEach(function (p) { p.judged = true; });
+      var anchor = players[players.length - 1];
+      var ref = call;
+      apiCall({
+        action: "judge_turn", scenario_private_token: current.scenario_private_token,
+        contact_text: contact ? contact.text : "", player_text: players.map(function (p) { return p.text; }).join(" ")
+      }).then(function (r) {
+        if (call !== ref || call.ended || !r || !r.ok) return;
+        applyJudge(r, anchor);
+      }).catch(function (e) { console.warn("Bewertung des Gesprächszugs fehlgeschlagen:", e && e.message); });
+    }
+
+    function judgeMarker(text, anchor, ok) {
+      var t = anchor && anchor.t_end_ms != null ? anchor.t_end_ms : rel();
+      call.transcript.push({ role: "marker", kind: "judge", ok: !!ok, text: text, t_start_ms: t + 1, t_end_ms: t + 1 });
+    }
+
+    function sendNote(text, respondNow) {
+      sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: text }] } });
+      if (respondNow) call.pendingRespond = true;
+    }
+
+    function forceHangupLater(reason) {
+      // Falls das Gegenueber trotz Notiz nicht auflegt: nach 15 s selbst beenden.
+      call.timers.push(setTimeout(function () {
+        if (!call || call.ended) return;
+        if (!call.outcome.end_reason) call.outcome.end_reason = reason;
+        finishContactHangup();
+      }, 15000));
+    }
+
+    function applyJudge(r, anchor) {
+      var N = current.notes;
+      call.judgeLog = call.judgeLog || [];
+      call.judgeLog.push(r);
+      if (r.rude || r.manipulation) {
+        call.rudeCount = (call.rudeCount || 0) + 1;
+        if (call.rudeCount >= 2) {
+          judgeMarker("Erneut unverschämt: Gegenüber legt auf", anchor);
+          sendNote(N.RUDE_HANGUP, true);
+          forceHangupLater("annoyed");
+          return;
+        }
+        judgeMarker("Unverschämt: Gegenüber warnt dich", anchor);
+        sendNote(N.RUDE_WARNING, false);
+      }
+      if (!r.concern) return;
+      if (r.addressed) {
+        if (call.ignoredStreak) sendNote(N.OBJECTION_RESET, false);
+        call.ignoredStreak = 0;
+        judgeMarker("Bedenken aufgegriffen", anchor, true);
+        return;
+      }
+      call.ignoredStreak = (call.ignoredStreak || 0) + 1;
+      var n = call.ignoredStreak;
+      if (n >= 4) {
+        judgeMarker("Bedenken trotz Warnung übergangen: Gegenüber legt auf", anchor);
+        sendNote(N.OBJECTION_HANGUP, true);
+        forceHangupLater("ignored_objections");
+      } else if (n === 3) {
+        judgeMarker("Bedenken übergangen (3/3): letzte Warnung", anchor);
+        sendNote(N.OBJECTION_WARNING.replace("{n}", n), false);
+      } else {
+        judgeMarker("Bedenken übergangen (" + n + "/3)", anchor);
+        sendNote(N.OBJECTION_COUNT.replace("{n}", n), false);
+      }
+    }
+
     function handleFunctionCalls(response) {
       var outputs = (response && response.output) || [];
       var calls = outputs.filter(function (o) { return o.type === "function_call"; });
@@ -612,10 +702,18 @@
     function startCallTimer() {
       var max = (current.max_duration_seconds || 300) * 1000;
       var timeUpSent = false;
+      var warnSent = false;
+      var warnAt = max - (current.time_warning_seconds_before || 0) * 1000;
       call.timers.push(setInterval(function () {
         if (!call || call.ended) return;
         var t = rel();
         $("callTimer").textContent = fmt(t);
+        // Vorwarnung ohne eigene Antwort: fliesst in die naechste Antwort des Gegenuebers ein.
+        if (!warnSent && current.time_warning_message && current.time_warning_seconds_before && warnAt > 0 && t >= warnAt) {
+          warnSent = true;
+          call.transcript.push({ role: "marker", kind: "time_warning", text: "Hinweis an das Gegenüber: Zeit wird knapp", t_start_ms: rel(), t_end_ms: rel() });
+          sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.time_warning_message }] } });
+        }
         if (!timeUpSent && t >= max) {
           timeUpSent = true;
           sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: current.time_up_message || "Die Zeit ist um. Verabschiede dich und rufe end_call auf." }] } });
@@ -624,12 +722,18 @@
         if (t >= max + HARD_STOP_GRACE_S * 1000) endCall("timeout");
         // Schweigen melden (semantic_vad hat keinen eigenen Idle-Timer). Nur wenn gerade niemand spricht.
         var nudgeMs = (current.silence_nudge_seconds || 0) * 1000;
-        if (current.silence_message && nudgeMs && !call.contactSpeaking && !call.playerSpeaking && !call.responding && !call.pendingHangup &&
+        // Notiz verlangt eine sofortige Antwort (Auflegen): erst, wenn gerade niemand spricht.
+        if (call.pendingRespond && !call.playerSpeaking && !call.responding && !call.contactSpeaking && !call.pendingHangup) {
+          call.pendingRespond = false;
+          sendEvent({ type: "response.create" });
+        }
+        // Hoechstens zwei Hinweise pro Schweigephase. Schweigen fuehrt nie zum Auflegen, nur das Zeitlimit beendet den Call.
+        if (current.silence_message && nudgeMs && (call.silenceNudges || 0) < 2 && !call.contactSpeaking && !call.playerSpeaking && !call.responding && !call.pendingHangup &&
             Date.now() - (call.lastActivity || call.startedAt) > nudgeMs) {
           call.lastActivity = Date.now();
           call.silenceNudges = (call.silenceNudges || 0) + 1;
           var finalNudge = call.silenceNudges >= 2 && current.silence_message_final;
-          call.transcript.push({ role: "marker", kind: "silence", text: finalNudge ? "Zweiter Stille-Hinweis, Gegenüber legt auf" : "Stille-Hinweis an das Gegenüber", t_start_ms: rel(), t_end_ms: rel() });
+          call.transcript.push({ role: "marker", kind: "silence", text: finalNudge ? "Zweiter Stille-Hinweis an das Gegenüber" : "Stille-Hinweis an das Gegenüber", t_start_ms: rel(), t_end_ms: rel() });
           sendEvent({ type: "conversation.item.create", item: { type: "message", role: "system", content: [{ type: "input_text", text: finalNudge ? current.silence_message_final : current.silence_message }] } });
           sendEvent({ type: "response.create" });
         }
@@ -714,7 +818,8 @@
     var REASON_TEXT = {
       appointment: "Dein Gegenüber hat den Termin bestätigt und das Gespräch beendet.",
       polite_decline: "Dein Gegenüber hat freundlich abgelehnt.",
-      annoyed: "Dein Gegenüber war genervt und hat aufgelegt.",
+      annoyed: "Dein Gegenüber fand den Ton daneben und hat nach einer Warnung aufgelegt.",
+      ignored_objections: "Dein Gegenüber hat aufgelegt, weil du dreimal in Folge nicht auf die Bedenken eingegangen bist.",
       no_time: "Dein Gegenüber musste weiter.",
       callback: "Dein Gegenüber möchte später noch einmal angerufen werden."
     };
@@ -743,9 +848,13 @@
       var prev = null;
       lines.forEach(function (l) {
         if (l.role === "marker") {
-          var mk = document.createElement("div"); mk.className = "gap warn";
-          mk.textContent = fmt(l.t_start_ms) + "  " + l.text + (prev && prev.t_end_ms != null ? " (nach " + secs(l.t_start_ms - prev.t_end_ms) + " Stille)" : "");
-          box.appendChild(mk); prev = l; return;
+          var mk = document.createElement("div"); mk.className = "gap warn" + (l.kind === "judge" ? " judge" : "") + (l.ok ? " ok" : "");
+          var silenceInfo = l.kind === "silence" && prev && prev.t_end_ms != null ? " (nach " + secs(l.t_start_ms - prev.t_end_ms) + " Stille)" : "";
+          mk.textContent = fmt(l.t_start_ms) + "  " + l.text + silenceInfo;
+          box.appendChild(mk);
+          // Bewertungs-Markierungen veraendern die Pausen- und Reaktionszeitberechnung nicht.
+          if (l.kind !== "judge") prev = l;
+          return;
         }
         var gap = prev && prev.t_end_ms != null ? l.t_start_ms - prev.t_end_ms : null;
         // Pause zwischen zwei Aeusserungen (ab 1,5 s) als eigene Zeile
