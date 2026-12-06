@@ -53,8 +53,12 @@
     .btn-red { background: var(--red); color: #fff; }
     .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); font-weight: 600; font-size: 14px; min-height: 44px; }
 
-    input[type=password] { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 12px; padding: 14px; outline: none; }
-    input[type=password]:focus { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+    input[type=password], input[type=text], select { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 12px; padding: 14px; outline: none; }
+    input[type=password]:focus, input[type=text]:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+    .caller-grid { display: grid; grid-template-columns: 110px 1fr; gap: 8px; margin-top: 8px; }
+    .caller-grid .full { grid-column: 1 / -1; }
+    .toggle { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: 14px; }
+    .toggle input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--gold); flex: none; }
 
     .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .stat { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; padding: 12px 6px; text-align: center; }
@@ -152,6 +156,16 @@
         <div class="stat green"><div class="n" id="stAppts">0</div><div class="t">Termine</div></div>
         <div class="stat orange"><div class="n" id="stCallbacks">0</div><div class="t">Rückrufe</div></div>
         <div class="stat red"><div class="n" id="stRejects">0</div><div class="t">Absagen</div></div>
+      </div>
+      <div class="card">
+        <div class="label" style="margin:0">So stellst du dich vor</div>
+        <div class="caller-grid">
+          <select id="callerSal" aria-label="Anrede"><option value="Herr">Herr</option><option value="Frau">Frau</option><option value="">ohne</option></select>
+          <input type="text" id="callerName" placeholder="Vor- und Nachname" autocomplete="name" maxlength="60">
+          <input type="text" class="full" id="callerCompany" placeholder="Deine Firma (optional)" autocomplete="organization" maxlength="60">
+        </div>
+        <p class="dim" style="font-size:12px;margin:6px 0 0">Damit versteht dein Gegenüber deinen Namen auch bei schlechter Leitung.</p>
+        <label class="toggle"><input type="checkbox" id="noisyMode"><span><b>Laute Umgebung</b><br><span class="dim">Hintergrundgeräusche unterbrechen dein Gegenüber seltener. Dafür wartet es in Denkpausen etwas weniger lang.</span></span></label>
       </div>
       <div class="card">
         <p class="muted" style="font-size:14px">Du bekommst ein kurzes Briefing und rufst dann per Mikrofon an. Dein Gegenüber reagiert in Echtzeit, kann dich unterbrechen und auflegen. Tipp: Kopfhörer verbessern die Tonqualität.</p>
@@ -261,6 +275,15 @@
 
     function store(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
     function load(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+    // Dauerhafte Einstellungen (Name, Laute Umgebung) im localStorage, nur in diesem Browser.
+    function keep(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+    function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function callerInfo() {
+      var c = { salutation: $("callerSal").value, name: $("callerName").value.trim().slice(0, 60), company: $("callerCompany").value.trim().slice(0, 60) };
+      keep("cc_caller", JSON.stringify(c));
+      return c.name ? c : null;
+    }
+    function noisyMode() { var on = $("noisyMode").checked; keep("cc_noisy", on ? "1" : null); return on; }
 
     function showScreen(name) {
       ["login", "start", "briefing", "call", "end"].forEach(function (s) { $("screen-" + s).classList.toggle("active", s === name); });
@@ -317,7 +340,7 @@
       hideError();
       setLoading(true, "Suche den nächsten Kontakt …");
       try {
-        current = await apiCall({ action: "start_call", previous_calls: previousCalls.slice(-3) });
+        current = await apiCall({ action: "start_call", previous_calls: previousCalls.slice(-3), caller: callerInfo() });
         renderBriefing(current);
         showScreen("briefing");
       } catch (e) {
@@ -418,7 +441,7 @@
         transcript: [], playerItems: {}, contactItems: {},
         outcome: { appointment: false, appointment_data: null, end_reason: null, callback_when: null },
         endedBy: null, ended: false, contactSpeaking: false, pendingHangup: false,
-        role: current.role || "decision_maker", contact: current.contact, timers: [], raf: null
+        role: current.role || "decision_maker", contact: current.contact, timers: [], raf: null, noisy: noisyMode()
       };
       renderCallScreen("Wählt …", true);
       showScreen("call");
@@ -486,6 +509,11 @@
         $("avatarWrap").classList.remove("ringing");
         $("callStatus").textContent = call.role === "gatekeeper" ? "Vorzimmer" : "Entscheider";
         startCallTimer();
+        // Laute Umgebung: Sprechererkennung mit hoeherer Schwelle (server_vad), damit Hintergrundgeraeusche
+        // das Gegenueber seltener unterbrechen. Werte kommen vom Server (CFG in build.mjs).
+        if (call.noisy && current.noisy_turn_detection) {
+          sendEvent({ type: "session.update", session: { type: "realtime", audio: { input: { turn_detection: current.noisy_turn_detection } } } });
+        }
         sendEvent({ type: "response.create" });
       }, wait);
     }
@@ -589,6 +617,9 @@
         .sort(function (a, b) { return a.t_start_ms - b.t_start_ms; });
       var contact = before.length ? before[before.length - 1] : null;
       players.forEach(function (p) { p.judged = true; });
+      // Fuellwoerter und Bruchstuecke (unter drei Woertern, z. B. "Ähm") werden nicht bewertet, ausser es koennte eine Beleidigung sein.
+      var words = players.map(function (p) { return p.text; }).join(" ").split(/\s+/).filter(Boolean).length;
+      if (words < 3 && !/idiot|depp|arsch|blöd|dumm|halt.*maul|fresse/i.test(players.map(function (p) { return p.text; }).join(" "))) return;
       var anchor = players[players.length - 1];
       var ref = call;
       apiCall({
@@ -623,6 +654,10 @@
       var N = current.notes;
       call.judgeLog = call.judgeLog || [];
       call.judgeLog.push(r);
+      // Unverstaendliches (Geraeusche, Erkennungsfehler) aendert keinen Zaehler.
+      if (r.unclear) return;
+      // Nach einer Terminzusage wird nicht mehr gezaehlt.
+      if (call.outcome.appointment) return;
       if (r.rude || r.manipulation) {
         call.rudeCount = (call.rudeCount || 0) + 1;
         if (call.rudeCount >= 2) {
@@ -891,6 +926,12 @@
     window.addEventListener("pagehide", function () { if (call && !call.ended) endCall("player"); });
 
     // ---------- Start ----------
+    try {
+      var savedCaller = JSON.parse(recall("cc_caller") || "null");
+      if (savedCaller) { $("callerSal").value = savedCaller.salutation || ""; $("callerName").value = savedCaller.name || ""; $("callerCompany").value = savedCaller.company || ""; }
+    } catch (e) {}
+    $("noisyMode").checked = recall("cc_noisy") === "1";
+    $("noisyMode").addEventListener("change", noisyMode);
     if (SANDBOXED) { var sn = $("sandboxNote"); sn.textContent = SANDBOX_HINT; sn.style.display = "block"; }
 
     (async function init() {
