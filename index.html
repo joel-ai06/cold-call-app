@@ -99,6 +99,9 @@
     select { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
     input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
     .field-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .field-grid.two { grid-template-columns: 1fr 1fr; }
+    .field-grid .full { grid-column: 1 / -1; }
+    .settings-sep { height: 1px; background: var(--border); margin: 16px 0 4px; }
     .row-actions { display: flex; gap: 8px; margin-top: 10px; }
     .row-actions .btn { min-height: 44px; font-size: 14px; }
 
@@ -207,6 +210,7 @@
     .gap.warn { color: var(--orange); }
     .gap.warn.ok { color: var(--green); }
     .gap.info { color: var(--gold); }
+    .gap.warn.name:not(.ok) { color: var(--red); }
 
     .overlay { position: fixed; inset: 0; background: rgba(7, 8, 12, 0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; }
     .overlay.show { display: flex; }
@@ -275,37 +279,19 @@
         <div class="stat red"><div class="n" id="stRejects">0</div><div class="t">Absagen</div></div>
       </div>
 
-      <div class="card" id="identityCard">
-        <div class="card-head"><div class="label">So stellst du dich vor</div><span class="chip chip-off" id="idBadge">noch unbekannt</span></div>
-        <div class="id-empty" id="idUnknown">
-          <div class="id-avatar" aria-hidden="true">?</div>
-          <p>Stell dich im Gespräch einfach mit Namen und Firma vor. Der Simulator erkennt das und merkt es sich für die nächsten Calls.</p>
+      <div class="card" id="settingsCard">
+        <div class="card-head"><div class="label">Einstellungen</div><span class="chip chip-ok" id="profileSaved" hidden>Gespeichert</span></div>
+        <div class="id-row" style="margin-bottom:14px">
+          <div class="id-avatar" id="profInitials" aria-hidden="true"></div>
+          <div><div class="id-name" id="profPreview"></div><div class="id-meta">So stellst du dich am Telefon vor</div></div>
         </div>
-        <div id="idKnown" hidden>
-          <div class="id-row">
-            <div class="id-avatar" id="idInitials" aria-hidden="true"></div>
-            <div><div class="id-name" id="idName"></div><div class="id-meta" id="idMeta"></div></div>
-          </div>
-          <div class="id-tools">
-            <select id="callerSal" aria-label="Anrede"><option value="">Anrede: nach Stimme</option><option value="Herr">Anrede: Herr</option><option value="Frau">Anrede: Frau</option></select>
-            <button class="link" id="idEdit" type="button">Korrigieren</button>
-            <button class="link quiet" id="idForget" type="button">Vergessen</button>
-          </div>
+        <div class="field-grid two">
+          <input type="text" id="profFirst" placeholder="Vorname" autocomplete="given-name" maxlength="60" aria-label="Vorname">
+          <input type="text" id="profLast" placeholder="Nachname" autocomplete="family-name" maxlength="60" aria-label="Nachname">
+          <input type="text" class="full" id="profCompany" placeholder="Firmenname" autocomplete="organization" maxlength="60" aria-label="Firmenname">
         </div>
-        <form id="idForm" hidden>
-          <div class="field-grid">
-            <input type="text" id="callerName" placeholder="Vor- und Nachname" autocomplete="name" maxlength="60">
-            <input type="text" id="callerCompany" placeholder="Firma (optional)" autocomplete="organization" maxlength="60">
-          </div>
-          <div class="row-actions">
-            <button class="btn btn-gold" id="idSave" type="submit">Speichern</button>
-            <button class="btn btn-ghost" id="idCancel" type="button">Abbrechen</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><div class="label">Audio</div></div>
+        <p class="dim" style="font-size:12px;margin-top:8px;line-height:1.5">Dein Gegenüber versteht deinen Namen dadurch richtig, kennt ihn aber vorher nicht. Wird nur in diesem Browser gespeichert.</p>
+        <div class="settings-sep"></div>
         <label class="switch-row"><span><b>KI-Rauschfilter</b><span class="dim">Filtert Hund, Tastatur und Straßenlärm direkt in deinem Browser, bevor dein Gegenüber etwas hört.</span></span><input type="checkbox" class="switch" id="noiseFilter" checked></label>
         <label class="switch-row"><span><b>Laute Umgebung</b><span class="dim">Hintergrundgeräusche unterbrechen dein Gegenüber seltener. Dafür wartet es in Denkpausen etwas weniger lang.</span></span><input type="checkbox" class="switch" id="noisyMode"></label>
       </div>
@@ -427,77 +413,41 @@
     // Dauerhafte Einstellungen (Name, Laute Umgebung) im localStorage, nur in diesem Browser.
     function keep(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
     function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-    // ---------- Wer anruft: lernt Name und Firma aus den Gesprächen ----------
-    // Stellt sich der Spieler im Call vor, liefert judge_turn caller_name/caller_company. Gezählt wird pro Call einmal,
-    // es gilt der häufigste Name (bei Gleichstand der jüngste). Eine Korrektur von Hand hat immer Vorrang.
-    var ID_KEY = "cc_identity";
-    var identity = loadIdentity();
-    function loadIdentity() {
-      var id = null;
-      try { id = JSON.parse(recall(ID_KEY) || "null"); } catch (e) { id = null; }
-      if (!id || typeof id !== "object") id = {};
-      id.names = id.names && typeof id.names === "object" ? id.names : {};
-      id.companies = id.companies && typeof id.companies === "object" ? id.companies : {};
-      id.salutation = id.salutation === "Herr" || id.salutation === "Frau" ? id.salutation : "";
-      id.fixed = id.fixed && id.fixed.name ? id.fixed : null;
-      // Einmalige Übernahme der früheren Handeingabe (cc_caller).
-      var old = null; try { old = JSON.parse(recall("cc_caller") || "null"); } catch (e) {}
-      if (old && old.name && !id.fixed && !Object.keys(id.names).length) {
-        id.fixed = { name: String(old.name).slice(0, 60), company: String(old.company || "").slice(0, 60) };
-        if (old.salutation === "Herr" || old.salutation === "Frau") id.salutation = old.salutation;
-      }
-      keep("cc_caller", null);
-      return id;
-    }
-    function saveIdentity() { keep(ID_KEY, JSON.stringify(identity)); }
-    function topOf(map) {
-      var best = null;
-      Object.keys(map).forEach(function (k) { var v = map[k]; if (!best || v.n > best.v.n || (v.n === best.v.n && v.last > best.v.last)) best = { k: k, v: v }; });
-      return best ? best.k : "";
-    }
-    function bump(map, key) {
-      var k = String(key || "").trim(); if (!k) return;
-      // Gleiche Schreibweise ohne Rücksicht auf Groß/klein zusammenführen.
-      var hit = Object.keys(map).filter(function (x) { return x.toLowerCase() === k.toLowerCase(); })[0];
-      var e = map[hit || k] || { n: 0, last: 0 }; e.n++; e.last = Date.now(); map[hit || k] = e;
-      var keys = Object.keys(map);
-      if (keys.length > 8) { keys.sort(function (a, b) { return map[a].n - map[b].n || map[a].last - map[b].last; }); delete map[keys[0]]; }
-    }
-    function identityNow() {
-      var name = (identity.fixed && identity.fixed.name) || topOf(identity.names);
-      if (!name) return null;
-      var company = identity.fixed ? (identity.fixed.company || "") : topOf(identity.companies);
-      return { salutation: identity.salutation, name: name, company: company };
-    }
-    function learnedCount() { var n = 0; Object.keys(identity.names).forEach(function (k) { n += identity.names[k].n; }); return n; }
-    function callerInfo() { return identityNow(); }
-    function initialsOf(name) { var p = String(name || "").trim().split(/\s+/); return ((p[0] || "").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase(); }
-    function renderIdentity() {
-      var c = identityNow();
-      $("idUnknown").hidden = !!c; $("idKnown").hidden = !c; $("idForm").hidden = true;
-      var badge = $("idBadge");
-      if (!c) { badge.textContent = "noch unbekannt"; badge.className = "chip chip-off"; return; }
-      $("idInitials").textContent = initialsOf(c.name);
-      $("idName").textContent = c.name;
-      var n = learnedCount();
-      $("idMeta").textContent = [c.company, identity.fixed ? "von dir festgelegt" : "erkannt aus " + n + (n === 1 ? " Gespräch" : " Gesprächen")].filter(Boolean).join(" · ");
-      $("callerSal").value = identity.salutation;
-      badge.textContent = identity.fixed ? "festgelegt" : "automatisch gelernt"; badge.className = "chip " + (identity.fixed ? "chip-gold" : "chip-ok");
-    }
-    function editIdentity() {
-      var c = identityNow() || { name: "", company: "" };
-      $("callerName").value = c.name; $("callerCompany").value = c.company || "";
-      $("idUnknown").hidden = true; $("idKnown").hidden = true; $("idForm").hidden = false;
-      $("callerName").focus();
-    }
+    // ---------- Spielerprofil (Einstellungen) ----------
+    // Vorname, Nachname, Firma. Einmal eingeben, im localStorage gespeichert, bei start_call als caller mitgeschickt.
+    var PROFILE_KEY = "cc_profile";
+    var PROFILE_DEFAULT = { first_name: "Joel", last_name: "Fischer", company: "Lindenbach IT GmbH" };
     function clean60(v) { return String(v || "").replace(/[^\p{L}\p{M}0-9 .,&'\-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 60); }
-    function saveIdentityForm(e) {
-      if (e) e.preventDefault();
-      var name = clean60($("callerName").value), company = clean60($("callerCompany").value);
-      identity.fixed = name ? { name: name, company: company } : null;
-      saveIdentity(); renderIdentity();
+    function loadProfile() {
+      var p = null;
+      try { p = JSON.parse(recall(PROFILE_KEY) || "null"); } catch (e) { p = null; }
+      if (!p || typeof p !== "object") p = Object.assign({}, PROFILE_DEFAULT);
+      return { first_name: clean60(p.first_name), last_name: clean60(p.last_name), company: clean60(p.company) };
     }
-    function forgetIdentity() { identity = { names: {}, companies: {}, salutation: "", fixed: null }; saveIdentity(); renderIdentity(); }
+    var profile = loadProfile();
+    // Reste der frueheren Namensspeicher aufraeumen.
+    keep("cc_identity", null); keep("cc_caller", null);
+    function callerInfo() { return profile.last_name ? { first_name: profile.first_name, last_name: profile.last_name, company: profile.company } : null; }
+    function fullName(c) { return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; }
+    function initialsOf(name) { var p = String(name || "").trim().split(/\s+/); return ((p[0] || "").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase(); }
+    function renderProfile() {
+      $("profFirst").value = profile.first_name; $("profLast").value = profile.last_name; $("profCompany").value = profile.company;
+      renderProfilePreview();
+    }
+    function renderProfilePreview() {
+      var n = fullName(profile);
+      $("profPreview").textContent = n ? n + (profile.company ? ", " + profile.company : "") : "Noch kein Name eingetragen";
+      $("profInitials").textContent = initialsOf(n) || "?";
+    }
+    var profileTimer = null;
+    function onProfileInput() {
+      profile = { first_name: clean60($("profFirst").value), last_name: clean60($("profLast").value), company: clean60($("profCompany").value) };
+      keep(PROFILE_KEY, JSON.stringify(profile));
+      renderProfilePreview();
+      var badge = $("profileSaved"); badge.hidden = false;
+      clearTimeout(profileTimer); profileTimer = setTimeout(function () { badge.hidden = true; }, 1500);
+    }
+    function lastNameOf(name) { return String(name || "").trim().split(/\s+/).pop() || ""; }
     // Ähnlichkeit zweier Namen (Nachname, Levenshtein), damit "Müla" und "Müller" als derselbe gelten.
     function lev(a, b) {
       var m = a.length, n = b.length, d = [], i, j;
@@ -740,7 +690,7 @@
         outcome: { appointment: false, appointment_data: null, end_reason: null, callback_when: null },
         endedBy: null, ended: false, contactSpeaking: false, pendingHangup: false,
         role: current.role || "decision_maker", contact: current.contact, timers: [], raf: null, noisy: noisyMode(),
-        expectedCaller: callerInfo(), heardCaller: null
+        expectedCaller: callerInfo(), heardCaller: null, expectedLast: null, introAt: null
       };
       renderCallScreen("Wählt …", true);
       showScreen("call");
@@ -866,6 +816,7 @@
           }
           c.text = String(ev.transcript || c.text).trim();
           if (c.t_end_ms == null) c.t_end_ms = rel();
+          checkNameUse(c);
           break;
         case "output_audio_buffer.started":
           setContactSpeaking(true);
@@ -884,6 +835,13 @@
         case "response.done":
           call.responding = false;
           call.lastActivity = Date.now();
+          if (call.farewellPending && !(ev.response && (ev.response.output || []).some(function (o) { return o.type === "function_call"; }))) {
+            // Nachgeforderter Abschied ist gesprochen: jetzt auflegen.
+            call.farewellPending = false; call.pendingHangup = true;
+            if (!call.contactSpeaking) setTimeout(finishContactHangup, 900);
+            call.timers.push(setTimeout(finishContactHangup, 6000));
+            break;
+          }
           handleFunctionCalls(ev.response);
           break;
         case "error":
@@ -933,35 +891,66 @@
     }
 
     // Der Anrufer hat sich vorgestellt: merken (einmal pro Call), Transkription nachschärfen und anzeigen.
+    // Der Anrufer hat sich vorgestellt: anzeigen, Transkription nachschärfen, Namensverwendung des Gegenübers prüfen.
     function learnCaller(name, company, anchor) {
       var h = call.heardCaller || (call.heardCaller = { name: "", company: "" });
       var newName = name && !h.name, newCompany = company && !h.company;
       if (!newName && !newCompany) return;
-      if (newName) {
-        h.name = name;
-        // Klingt der Name wie der erwartete, war es ein Hörfehler: dem bekannten Namen gutschreiben, keine neue Schreibweise anlegen.
-        var expName = call.expectedCaller && call.expectedCaller.name;
-        bump(identity.names, expName && sameName(expName, name) ? expName : name);
-      }
-      if (newCompany) { h.company = company; bump(identity.companies, company); }
-      saveIdentity();
-      var who = h.name || (identityNow() && identityNow().name) || "";
+      if (newName) h.name = name;
+      if (newCompany) h.company = company;
+      var exp = call.expectedCaller;
+      var heardLast = lastNameOf(h.name);
+      // Erwarteter Nachname: der aus dem Profil, ausser der Anrufer nennt einen ganz anderen Namen (Rollenspiel).
+      if (newName) call.expectedLast = exp && exp.last_name && sameName(exp.last_name, heardLast) ? exp.last_name : heardLast;
+      var who = h.name || fullName(exp);
       var chip = $("callerChip");
       chip.textContent = "Erkannt: " + [h.name, h.company].filter(Boolean).join(", ");
       chip.hidden = false;
       var mt = (anchor && anchor.t_end_ms != null ? anchor.t_end_ms : rel()) + 1;
-      call.transcript.push({ role: "marker", kind: "info", text: "Vorstellung erkannt: " + [h.name, h.company].filter(Boolean).join(", "), t_start_ms: mt, t_end_ms: mt });
+      if (newName) {
+        call.introAt = anchor && anchor.t_end_ms != null ? anchor.t_end_ms : rel();
+        call.transcript.push({ role: "marker", kind: "info", text: "Vorstellung erkannt: " + h.name + " (Nachname: " + (heardLast || "?") + ")" + (h.company ? ", " + h.company : ""), t_start_ms: mt, t_end_ms: mt });
+        // Antworten, die schon vorliegen (Bewertung kam erst danach), gleich prüfen.
+        call.transcript.filter(function (l) { return l.role === "contact" && l.text && l.t_start_ms >= call.introAt; }).forEach(checkNameUse);
+      }
       var tr = current.transcription;
       if (tr && who) {
-        var co = h.company || (call.expectedCaller && call.expectedCaller.company) || "";
+        var co = h.company || (exp && exp.company) || "";
         sendEvent({ type: "session.update", session: { type: "realtime", audio: { input: { transcription: {
           model: tr.model, language: tr.language, prompt: tr.prompt_base + " Der Anrufer heißt " + who + (co ? ", Firma " + co : "") + "."
         } } } } });
       }
-      // Ganz anderer Name als erwartet (z. B. Rollenspiel): dem Gegenüber kurz Bescheid geben.
-      var exp = call.expectedCaller;
-      if (newName && exp && exp.name && !sameName(exp.name, name) && current.notes && current.notes.CALLER_NAME) {
+      // Ganz anderer Name als im Profil (z. B. Rollenspiel): dem Gegenüber kurz Bescheid geben.
+      if (newName && exp && exp.last_name && !sameName(exp.last_name, heardLast) && current.notes && current.notes.CALLER_NAME) {
         sendNote(current.notes.CALLER_NAME.replace("{name}", name), false);
+      }
+    }
+
+    // Spricht das Gegenüber den Anrufer nach der Vorstellung mit Namen an? Direkte Anrede erkennen
+    // ("Ja, Herr Lauter, worum geht's?"): Herr/Frau + Name, danach ein Satzzeichen oder Satzende.
+    // "mit Herrn Weber" oder "Frau Brandt hat gesagt" (Kollegen aus Anekdoten) zählen nicht.
+    var ADDRESS_RE = /\b(Herr|Frau)\s+([A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ][a-zäöüß]+)?)(?=\s*(?:[,.!?…]|$))/g;
+    function checkNameUse(line) {
+      if (!call || !call.expectedLast || !line || line.nameChecked || line.role !== "contact" || !line.text) return;
+      if (call.introAt == null || line.t_start_ms < call.introAt) return;
+      line.nameChecked = true;
+      var own = call.contact && call.contact.name ? lastNameOf(call.contact.name).toLowerCase() : "";
+      var m, t = (line.t_end_ms != null ? line.t_end_ms : line.t_start_ms) + 1;
+      ADDRESS_RE.lastIndex = 0;
+      while ((m = ADDRESS_RE.exec(line.text))) {
+        var used = m[2];
+        if (used.toLowerCase() === own) continue;
+        if (used.toLowerCase() === call.expectedLast.toLowerCase()) {
+          if (m[1] === "Frau") {
+            call.transcript.push({ role: "marker", kind: "name", ok: false, text: "Anrede verwechselt: Frau " + used + " statt Herr " + call.expectedLast, t_start_ms: t, t_end_ms: t });
+          } else if (!call.nameOkMarked) {
+            call.nameOkMarked = true;
+            call.transcript.push({ role: "marker", kind: "name", ok: true, text: "Name richtig verwendet: Herr " + used, t_start_ms: t, t_end_ms: t });
+          }
+        } else {
+          call.nameMixups = (call.nameMixups || 0) + 1;
+          call.transcript.push({ role: "marker", kind: "name", ok: false, text: "Name verwechselt: " + used + " statt " + call.expectedLast, t_start_ms: t, t_end_ms: t });
+        }
       }
     }
 
@@ -1026,11 +1015,29 @@
       }
     }
 
+    // Erkennt einen gesprochenen Abschied. Das grosse Modell spricht vor Werkzeugaufrufen gern nur eine Ueberleitung
+    // ("Lassen Sie mich kurz ueberlegen") und legt dann stumm auf. Dann wird Zusage und Abschied nachgefordert.
+    var FAREWELL_RE = /(tschüss|tschau|ciao|wiederhören|wiederschauen|wiedersehen|bis dann|bis donnerstag|bis montag|bis dienstag|bis mittwoch|bis freitag|bis nächste|bis später|bis bald|schönen tag|schöne woche|servus|ade|adieu|pfiat)/i;
+    function spokenText(response) {
+      var t = [];
+      ((response && response.output) || []).forEach(function (o) {
+        if (o.type !== "message") return;
+        (o.content || []).forEach(function (c) { if (c.transcript) t.push(c.transcript); if (c.text) t.push(c.text); });
+        // Nicht jede response.done enthaelt das Transkript: dann das bereits empfangene Transkript dieses Items nehmen.
+        var known = call && call.contactItems && call.contactItems[o.id];
+        if (known && known.text) t.push(known.text);
+      });
+      return t.join(" ");
+    }
+
     function handleFunctionCalls(response) {
       var outputs = (response && response.output) || [];
       var calls = outputs.filter(function (o) { return o.type === "function_call"; });
       if (!calls.length) return;
       var needsResponse = false;
+      // Auch die letzte bereits gesprochene Zeile zaehlt: Hat sich das Gegenueber schon verabschiedet und der Anrufer
+      // antwortet nur noch "Bis dann", kommt der Werkzeugaufruf oft stumm hinterher.
+      var spoken = spokenText(response) + " " + ((call.lastContact && call.lastContact.text) || "");
       calls.forEach(function (fc) {
         var args = {};
         try { args = JSON.parse(fc.arguments || "{}"); } catch (e) {}
@@ -1054,6 +1061,19 @@
         }
         sendEvent({ type: "conversation.item.create", item: { type: "function_call_output", call_id: fc.call_id, output: JSON.stringify(result) } });
       });
+      if (call.pendingHangup && !FAREWELL_RE.test(spoken) && !call.farewellAsked && current.notes && current.notes.FAREWELL_APPOINTMENT) {
+        // Kein hörbarer Abschied: genau eine Antwort nachfordern (ohne Werkzeuge), danach auflegen.
+        call.farewellAsked = true; call.farewellPending = true; call.pendingHangup = false;
+        var a = call.outcome.appointment_data || {};
+        var when = [a.day, a.time].filter(Boolean).join(" um ");
+        var instr = call.outcome.end_reason === "appointment" || call.outcome.appointment
+          ? current.notes.FAREWELL_APPOINTMENT.replace("{when}", when || "dem vereinbarten Termin")
+          : current.notes.FAREWELL_OTHER;
+        call.transcript.push({ role: "marker", kind: "judge", ok: true, text: "Abschied nachgefordert (Gegenüber wollte stumm auflegen)", t_start_ms: rel(), t_end_ms: rel() });
+        sendEvent({ type: "response.create", response: { instructions: instr, tool_choice: "none" } });
+        call.timers.push(setTimeout(function () { if (call && !call.ended && call.farewellPending) { call.farewellPending = false; finishContactHangup(); } }, 12000));
+        return;
+      }
       if (call.pendingHangup) {
         // Abschiedssatz noch ausspielen lassen, dann auflegen.
         if (!call.contactSpeaking) setTimeout(finishContactHangup, 900);
@@ -1240,8 +1260,7 @@
       if (c.outcome.callback_when) $("endCallback").textContent = c.outcome.callback_when;
       var hc = c.heardCaller;
       $("endCallerRow").style.display = hc && hc.name ? "flex" : "none";
-      if (hc && hc.name) $("endCaller").textContent = [hc.name, hc.company].filter(Boolean).join(", ");
-      renderIdentity();
+      if (hc && hc.name) $("endCaller").textContent = [hc.name, hc.company].filter(Boolean).join(", ") + (c.nameMixups ? " · Name " + c.nameMixups + "× verwechselt" : "");
 
       var box = $("transcript"); box.innerHTML = "";
       var lines = c.transcript.filter(function (l) { return l.text; }).sort(function (x, y) { return x.t_start_ms - y.t_start_ms; });
@@ -1250,12 +1269,12 @@
       var prev = null;
       lines.forEach(function (l) {
         if (l.role === "marker") {
-          var mk = document.createElement("div"); mk.className = "gap " + (l.kind === "info" ? "info" : "warn") + (l.kind === "judge" ? " judge" : "") + (l.ok ? " ok" : "");
+          var mk = document.createElement("div"); mk.className = "gap " + (l.kind === "info" ? "info" : "warn") + (l.kind === "judge" ? " judge" : "") + (l.kind === "name" ? " name" : "") + (l.ok ? " ok" : "");
           var silenceInfo = l.kind === "silence" && prev && prev.t_end_ms != null ? " (nach " + secs(l.t_start_ms - prev.t_end_ms) + " Stille)" : "";
           mk.textContent = fmt(l.t_start_ms) + "  " + l.text + silenceInfo;
           box.appendChild(mk);
           // Bewertungs-Markierungen veraendern die Pausen- und Reaktionszeitberechnung nicht.
-          if (l.kind !== "judge" && l.kind !== "info") prev = l;
+          if (l.kind !== "judge" && l.kind !== "info" && l.kind !== "name") prev = l;
           return;
         }
         var gap = prev && prev.t_end_ms != null ? l.t_start_ms - prev.t_end_ms : null;
@@ -1297,12 +1316,8 @@
     $("noiseFilter").checked = recall("cc_filter") !== "0" && noiseFilterSupported();
     $("noiseFilter").disabled = !noiseFilterSupported();
     $("noiseFilter").addEventListener("change", noiseFilterOn);
-    $("idEdit").addEventListener("click", editIdentity);
-    $("idForget").addEventListener("click", forgetIdentity);
-    $("idForm").addEventListener("submit", saveIdentityForm);
-    $("idCancel").addEventListener("click", renderIdentity);
-    $("callerSal").addEventListener("change", function () { identity.salutation = $("callerSal").value; saveIdentity(); });
-    renderIdentity();
+    ["profFirst", "profLast", "profCompany"].forEach(function (id) { $(id).addEventListener("input", onProfileInput); });
+    renderProfile();
     prefetchNoiseFilter();
     $("noisyMode").addEventListener("change", noisyMode);
     if (SANDBOXED) { var sn = $("sandboxNote"); sn.textContent = SANDBOX_HINT; sn.style.display = "block"; }
