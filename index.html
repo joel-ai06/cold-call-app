@@ -214,6 +214,11 @@
 
     .overlay { position: fixed; inset: 0; background: rgba(7, 8, 12, 0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; }
     .overlay.show { display: flex; }
+    .notice { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+    .wait-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 18px; }
+    .quota { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); font-size: 14px; }
+    .quota b { font-size: 18px; color: var(--gold); }
+    .quota.empty b { color: var(--red); }
     .spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--gold); animation: spin 0.8s linear infinite; }
     .overlay p { color: var(--text-muted); font-size: 14px; }
     .error { display: none; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--red-soft); border: 1px solid rgba(240,82,74,0.4); color: #ffb9b3; font-size: 14px; line-height: 1.5; }
@@ -257,12 +262,32 @@
         <h1>Cold <span>Call</span></h1>
         <p class="sub">Echte Gespräche, echte Einwände, Antwort in Echtzeit.</p>
       </div>
+      <div class="notice" id="accessNotice" role="status" hidden></div>
       <form class="card" id="loginForm" autocomplete="on">
+        <div class="label" style="margin-bottom:10px">Dein Name</div>
+        <input type="text" id="loginName" placeholder="Vorname" autocomplete="given-name" maxlength="40" required>
+        <div style="height:12px"></div>
         <div class="label" style="margin-bottom:10px">Passwort</div>
         <input type="password" id="password" placeholder="Passwort eingeben" autocomplete="current-password" required>
         <div style="height:12px"></div>
-        <button class="btn btn-gold" id="loginBtn" type="submit">Anmelden</button>
+        <button class="btn btn-gold" id="loginBtn" type="submit">Zugang anfragen</button>
+        <p class="dim" style="font-size:12px;margin-top:10px;line-height:1.5">Nach dem Passwort gibt der Admin dich kurz frei. Die Freigabe gilt nur für dieses Gerät und diesen Browser.</p>
       </form>
+    </section>
+
+    <!-- Warten auf Freigabe -->
+    <section class="screen" id="screen-wait">
+      <div class="hero center">
+        <div class="eyebrow">Anmeldung</div>
+        <h1>Warte auf <span>Freigabe …</span></h1>
+        <p class="sub" id="waitSub">Deine Anfrage ist unterwegs. Sobald sie freigegeben ist, geht es automatisch weiter.</p>
+      </div>
+      <div class="card center wait-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <div class="id-name" id="waitName"></div>
+        <div class="dim" id="waitCountdown" aria-live="polite"></div>
+      </div>
+      <button class="btn btn-ghost" id="waitCancelBtn" type="button">Anfrage abbrechen</button>
     </section>
 
     <!-- Start -->
@@ -271,6 +296,10 @@
         <div class="eyebrow">Training</div>
         <h1>Bereit für den nächsten <span>Call?</span></h1>
         <p class="sub">Jeder Kontakt ist neu: andere Firma, andere Laune, andere Einwände. Finde den Bedarf und hol dir den Termin.</p>
+      </div>
+      <div class="quota" id="quota" hidden>
+        <div><b id="quotaLeft">10</b> <span class="dim" id="quotaText">von 10 Anrufen heute übrig</span></div>
+        <div class="dim" id="quotaUntil"></div>
       </div>
       <div class="stats">
         <div class="stat"><div class="n" id="stCalls">0</div><div class="t">Calls</div></div>
@@ -402,7 +431,11 @@
 
     // ---------- Zustand ----------
     var $ = function (id) { return document.getElementById(id); };
-    var password = "";
+    // Freigabe dieses Geraets: { request_id, device_token, name } im localStorage. Kein Passwort im Speicher.
+    var ACCESS_KEY = "cc_access";
+    var access = null;
+    var accessInfo = null;   // { calls_left, calls_limit, expires_ms } vom Server
+    var waitTimer = null, waitTick = null;
     var stats = { calls: 0, appointments: 0, callbacks: 0, rejects: 0 };
     var previousCalls = [];
     var current = null;   // Antwort von start_call
@@ -465,7 +498,7 @@
     function noisyMode() { var on = $("noisyMode").checked; keep("cc_noisy", on ? "1" : null); return on; }
 
     function showScreen(name) {
-      ["login", "start", "briefing", "call", "end"].forEach(function (s) { $("screen-" + s).classList.toggle("active", s === name); });
+      ["login", "wait", "start", "briefing", "call", "end"].forEach(function (s) { $("screen-" + s).classList.toggle("active", s === name); });
       window.scrollTo({ top: 0 });
     }
     function setLoading(on, text) { $("overlayText").textContent = text || ""; $("overlay").classList.toggle("show", on); }
@@ -475,15 +508,17 @@
 
     // ---------- API ----------
     async function apiCall(payload) {
-      var body = Object.assign({ password: password }, payload);
+      var body = Object.assign({ access: access }, payload);
       var controller = new AbortController();
       var timer = setTimeout(function () { controller.abort(); }, 45000);
       try {
         var res = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
         var data = null;
         try { data = await res.json(); } catch (e) {}
-        if (res.status === 401) { var err = new Error((data && data.error) || "Falsches Passwort."); err.status = 401; throw err; }
-        if (!res.ok || !data || data.ok === false) { var e2 = new Error((data && data.error) || ("Der Server hat mit HTTP " + res.status + " geantwortet.")); e2.status = res.status; throw e2; }
+        if (!res.ok || !data || data.ok === false) {
+          var e2 = new Error((data && data.error) || ("Der Server hat mit HTTP " + res.status + " geantwortet."));
+          e2.status = res.status; e2.code = data && data.code; e2.data = data; throw e2;
+        }
         return data;
       } catch (e) {
         if (e && e.name === "AbortError") throw new Error("Zeitüberschreitung. Bitte versuche es noch einmal.");
@@ -491,24 +526,99 @@
       } finally { clearTimeout(timer); }
     }
 
-    // ---------- Login ----------
-    async function login(pw) {
-      hideError();
-      password = pw;
-      setLoading(true, "Prüfe Zugang …");
+    // ---------- Anmeldung mit Freigabe ----------
+    function loadAccess() {
+      try { var a = JSON.parse(recall(ACCESS_KEY) || "null"); return a && a.request_id && a.device_token ? a : null; } catch (e) { return null; }
+    }
+    function saveAccess(a) { access = a; keep(ACCESS_KEY, a ? JSON.stringify(a) : null); }
+    function isAccessError(e) { return e && (e.status === 401 || (e.status === 403 && /^access_/.test(e.code || ""))); }
+    function showNotice(msg) { var n = $("accessNotice"); n.textContent = msg || ""; n.hidden = !msg; }
+    function fmtUntil(ms) {
+      try { return new Date(ms).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " Uhr"; } catch (e) { return ""; }
+    }
+    function renderQuota() {
+      var q = $("quota");
+      if (!accessInfo || accessInfo.calls_limit == null) { q.hidden = true; return; }
+      q.hidden = false;
+      q.classList.toggle("empty", accessInfo.calls_left <= 0);
+      $("quotaLeft").textContent = accessInfo.calls_left;
+      $("quotaText").textContent = "von " + accessInfo.calls_limit + " Anrufen heute übrig";
+      $("quotaUntil").textContent = accessInfo.expires_ms ? "Freigabe bis " + fmtUntil(accessInfo.expires_ms) : "";
+    }
+    function updateQuota(d) {
+      if (!d) return;
+      accessInfo = Object.assign({}, accessInfo || {}, {
+        calls_left: d.calls_left != null ? d.calls_left : (accessInfo && accessInfo.calls_left),
+        calls_limit: d.calls_limit != null ? d.calls_limit : (accessInfo && accessInfo.calls_limit),
+        expires_ms: d.expires_ms != null ? d.expires_ms : (accessInfo && accessInfo.expires_ms)
+      });
+      renderQuota();
+    }
+    // Freigabe verloren (abgelaufen, widerrufen, abgelehnt): neutraler Hinweis, neue Anfrage noetig.
+    function accessLost(msg) {
+      stopWaiting(); saveAccess(null); accessInfo = null;
+      showNotice(msg || "Bitte melde dich neu an.");
+      showScreen("login");
+    }
+    function enterTrainer(st) {
+      stopWaiting(); showNotice("");
+      updateQuota(st);
+      setLive("ok", "Live", st && st.model ? "Realtime-Modell: " + st.model + (st.transcribe_model ? " · Transkription: " + st.transcribe_model : "") : "");
+      renderStats();
+      showScreen("start");
+    }
+    function handleStatus(st) {
+      if (st.status === "approved" || st.status === "open") { enterTrainer(st); return true; }
+      if (st.status === "pending") return false;
+      accessLost(st.message);
+      return true;
+    }
+
+    async function requestAccess(name, pw) {
+      hideError(); showNotice("");
+      setLoading(true, "Prüfe Passwort …");
       try {
-        var ping = await apiCall({ action: "ping" });
-        store("cc_pw", pw);
-        setLive("ok", "Live", ping && ping.model ? "Realtime-Modell: " + ping.model + (ping.transcribe_model ? " · Transkription: " + ping.transcribe_model : "") : "");
-        renderStats();
-        showScreen("start");
+        var r = await apiCall({ action: "request_access", name: name, password: pw, standalone: !!(window.navigator.standalone || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)) });
+        keep("cc_name", name);
+        $("password").value = "";
+        saveAccess({ request_id: r.request_id, device_token: r.device_token, name: r.name, pending_until_ms: r.pending_until_ms });
+        startWaiting(r);
       } catch (e) {
-        password = "";
-        store("cc_pw", null);
         showScreen("login");
-        showError(e.status === 401 ? "Das Passwort stimmt nicht." : ("Anmeldung nicht möglich. " + e.message));
+        showError(e.status === 401 ? "Das Passwort stimmt nicht." : ("Anfrage nicht möglich. " + e.message));
       } finally { setLoading(false); }
     }
+
+    function startWaiting(info) {
+      stopWaiting();
+      var until = (info && info.pending_until_ms) || (access && access.pending_until_ms) || (Date.now() + 15 * 60000);
+      var every = Math.max(2, (info && info.poll_seconds) || 5) * 1000;
+      $("waitName").textContent = access && access.name ? "Anfrage von " + access.name : "";
+      showScreen("wait");
+      var tick = function () {
+        var left = until - Date.now();
+        if (left <= 0) { accessLost("Keine Freigabe innerhalb von 15 Minuten. Bitte frage erneut an."); return; }
+        $("waitCountdown").textContent = "Noch " + Math.ceil(left / 60000) + " Min., dann läuft die Anfrage ab.";
+      };
+      var poll = async function () {
+        if (!access) return;
+        try {
+          var st = await apiCall({ action: "access_status" });
+          if (handleStatus(st)) return;
+        } catch (e) {
+          if (isAccessError(e)) { accessLost(e.message); return; }
+          // Netzfehler: einfach beim naechsten Mal wieder versuchen.
+        }
+        if (access) waitTimer = setTimeout(poll, every);
+      };
+      tick(); waitTick = setInterval(tick, 1000);
+      poll();
+    }
+    function stopWaiting() { clearTimeout(waitTimer); clearInterval(waitTick); waitTimer = null; waitTick = null; }
+    // iPhone pausiert Timer im Hintergrund: beim Zurueckkehren sofort nachsehen.
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && waitTick && access) { stopWaiting(); startWaiting(null); }
+    });
 
     function setLive(state, text, title) {
       var el = $("liveStatus"); el.className = "live " + (state || ""); $("liveText").textContent = text; el.title = title || "";
@@ -526,10 +636,12 @@
       setLoading(true, "Suche den nächsten Kontakt …");
       try {
         current = await apiCall({ action: "start_call", previous_calls: previousCalls.slice(-3), caller: callerInfo() });
+        if (current.access) updateQuota(current.access);
         renderBriefing(current);
         showScreen("briefing");
       } catch (e) {
-        if (e.status === 401) { store("cc_pw", null); showScreen("login"); }
+        if (isAccessError(e)) { accessLost(e.message); return; }
+        if (e.code === "limit_reached") { updateQuota(e.data); showScreen("start"); showError(e.message); return; }
         showError("Es konnte kein Call vorbereitet werden. " + e.message);
       } finally { setLoading(false); }
     }
@@ -1302,13 +1414,22 @@
     }
 
     // ---------- Events ----------
-    $("loginForm").addEventListener("submit", function (e) { e.preventDefault(); var pw = $("password").value; if (pw) login(pw); });
+    $("loginForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var name = clean60($("loginName").value).slice(0, 40), pw = $("password").value;
+      if (name.length < 2) { showError("Bitte gib deinen Namen ein."); return; }
+      if (pw) requestAccess(name, pw);
+    });
+    $("waitCancelBtn").addEventListener("click", function () { accessLost("Anfrage abgebrochen. Du kannst jederzeit neu anfragen."); });
     $("nextCallBtn").addEventListener("click", nextCall);
     $("againBtn").addEventListener("click", function () { showScreen("start"); nextCall(); });
     $("skipBtn").addEventListener("click", nextCall);
     $("dialBtn").addEventListener("click", dial);
     $("hangupBtn").addEventListener("click", function () { endCall("player"); });
-    $("logoutBtn").addEventListener("click", function () { password = ""; store("cc_pw", null); $("password").value = ""; showScreen("login"); });
+    $("logoutBtn").addEventListener("click", function () {
+      if (!window.confirm("Abmelden beendet die Freigabe auf diesem Gerät. Für den nächsten Zugang ist eine neue Freigabe nötig. Abmelden?")) return;
+      accessLost("Abgemeldet. Für einen neuen Zugang einfach erneut anfragen.");
+    });
     window.addEventListener("pagehide", function () { if (call && !call.ended) endCall("player"); });
 
     // ---------- Start ----------
@@ -1323,14 +1444,20 @@
     if (SANDBOXED) { var sn = $("sandboxNote"); sn.textContent = SANDBOX_HINT; sn.style.display = "block"; }
 
     (async function init() {
-      var saved = load("cc_pw");
-      if (saved) { login(saved); return; }
-      // Ist die Passwortpruefung serverseitig abgeschaltet (Testphase), direkt zum Start.
+      store("cc_pw", null);   // Rest der frueheren Passwort-Anmeldung
+      $("loginName").value = recall("cc_name") || "";
+      access = loadAccess();
       try {
-        var r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ping", password: "" }) });
+        var r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "access_status", access: access }) });
         var d = await r.json().catch(function () { return null; });
-        setLive(r.status === 401 || r.ok ? "ok" : "warn", r.status === 401 || r.ok ? "Online" : "Gestört", "");
-        if (r.ok && d && d.auth_required === false) { password = ""; $("logoutBtn").style.display = "none"; renderStats(); showScreen("start"); return; }
+        setLive(r.ok || r.status === 401 ? "ok" : "warn", r.ok || r.status === 401 ? "Online" : "Gestört", "");
+        // Zugangspruefung serverseitig abgeschaltet (Testphase): direkt zum Start.
+        if (r.ok && d && d.status === "open") { $("logoutBtn").style.display = "none"; enterTrainer(d); return; }
+        if (access && r.ok && d) {
+          if (d.status === "pending") { startWaiting({ pending_until_ms: d.pending_until_ms }); return; }
+          if (handleStatus(d)) return;
+        }
+        if (access && r.status === 401) { accessLost(d && d.error); return; }
       } catch (e) { setLive("bad", "Offline", ""); }
       showScreen("login");
     })();
