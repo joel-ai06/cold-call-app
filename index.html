@@ -591,14 +591,21 @@
 
     function startWaiting(info) {
       stopWaiting();
-      var until = (info && info.pending_until_ms) || (access && access.pending_until_ms) || (Date.now() + 15 * 60000);
-      var every = Math.max(2, (info && info.poll_seconds) || 5) * 1000;
+      info = info || {};
+      var until = info.pending_until_ms || (access && access.pending_until_ms) || (Date.now() + 120 * 60000);
+      if (access && info.pending_until_ms) access.pending_until_ms = info.pending_until_ms;
+      // Erst haeufig nachfragen, danach seltener: jede Abfrage ist eine n8n-Ausfuehrung.
+      var fast = Math.max(2, info.poll_seconds || 5) * 1000;
+      var slow = Math.max(10, info.poll_slow_seconds || 30) * 1000;
+      var fastUntil = Date.now() + (info.poll_fast_minutes || 15) * 60000;
       $("waitName").textContent = access && access.name ? "Anfrage von " + access.name : "";
       showScreen("wait");
       var tick = function () {
         var left = until - Date.now();
-        if (left <= 0) { accessLost("Keine Freigabe innerhalb von 15 Minuten. Bitte frage erneut an."); return; }
-        $("waitCountdown").textContent = "Noch " + Math.ceil(left / 60000) + " Min., dann läuft die Anfrage ab.";
+        if (left <= 0) { accessLost("Die Anfrage wurde nicht rechtzeitig freigegeben. Bitte frage erneut an."); return; }
+        var min = Math.ceil(left / 60000), h = Math.floor(min / 60), m = min % 60;
+        var txt = h ? (h + " Std." + (m ? " " + m + " Min." : "")) : (min + " Min.");
+        $("waitCountdown").textContent = "Die Anfrage gilt noch " + txt + " Du kannst die Seite schließen und später wieder öffnen.";
       };
       var poll = async function () {
         if (!access) return;
@@ -609,7 +616,7 @@
           if (isAccessError(e)) { accessLost(e.message); return; }
           // Netzfehler: einfach beim naechsten Mal wieder versuchen.
         }
-        if (access) waitTimer = setTimeout(poll, every);
+        if (access) waitTimer = setTimeout(poll, Date.now() < fastUntil ? fast : slow);
       };
       tick(); waitTick = setInterval(tick, 1000);
       poll();
