@@ -899,6 +899,7 @@
           break;
         case "input_audio_buffer.speech_started":
           call.playerSpeaking = true;
+          cancelFarewellLinger();
           call.silenceNudges = 0; // Zaehler "Stille-Hinweise seit der letzten Aeusserung des Spielers"
           call.lastActivity = Date.now();
           call.playerItems[ev.item_id] = { role: "player", speaker: speaker(), text: "", t_start_ms: rel(), t_end_ms: null, item_id: ev.item_id };
@@ -950,6 +951,7 @@
           call.lastActivity = Date.now();
           if (call.lastContact) call.lastContact.t_end_ms = rel();
           if (call.pendingHangup) finishContactHangup();
+          else if (call.farewellLinger) startFarewellLinger();
           break;
         case "response.done":
           call.responding = false;
@@ -962,6 +964,11 @@
             break;
           }
           handleFunctionCalls(ev.response);
+          if (!call.pendingHangup && !call.farewellPending && !(ev.response && (ev.response.output || []).some(function (o) { return o.type === "function_call"; }))
+              && FAREWELL_END_RE.test(spokenText(ev.response).trim())) {
+            call.farewellLinger = true;
+            if (!call.contactSpeaking) startFarewellLinger();
+          }
           break;
         case "error":
           console.warn("Realtime-Fehler", ev.error);
@@ -1200,6 +1207,28 @@
       } else if (needsResponse) {
         sendEvent({ type: "response.create" });
       }
+    }
+
+    // Das Gegenueber hat sich verabschiedet ("Ja, tschuess."), aber end_call vergessen. Wie ein Mensch legt es auf,
+    // wenn der Anrufer danach nichts mehr sagt. Spricht der Anrufer weiter, laeuft das Gespraech normal weiter.
+    var FAREWELL_END_RE = /(tschüss|tschau|ciao|wiederhören|wiederschauen|wiedersehen|schönen tag( noch)?|schöne woche( noch)?|schönes wochenende|servus|adieu)[\s.!…]*$/i;
+    var FAREWELL_LINGER_MS = 2500;
+    function startFarewellLinger() {
+      if (!call || call.ended) return;
+      call.farewellLinger = false;
+      clearTimeout(call.farewellLingerTimer);
+      call.farewellLingerTimer = setTimeout(function () {
+        if (!call || call.ended || call.playerSpeaking || call.pendingHangup) return;
+        if (!call.outcome.end_reason) call.outcome.end_reason = call.outcome.appointment ? "appointment" : "polite_decline";
+        call.transcript.push({ role: "marker", kind: "judge", ok: true, text: "Aufgelegt nach Abschied (Gegenüber hatte sich verabschiedet)", t_start_ms: rel(), t_end_ms: rel() });
+        finishContactHangup();
+      }, FAREWELL_LINGER_MS);
+      call.timers.push(call.farewellLingerTimer);
+    }
+    function cancelFarewellLinger() {
+      if (!call) return;
+      call.farewellLinger = false;
+      clearTimeout(call.farewellLingerTimer);
     }
 
     function finishContactHangup() {
