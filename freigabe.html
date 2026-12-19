@@ -35,7 +35,7 @@
     dt { color: var(--text-dim); }
     dd { margin: 0; color: var(--text); }
     .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); }
-    .badge.pending { color: var(--orange); background: var(--orange-soft); border-color: rgba(245,165,36,0.3); }
+    .badge.pending, .badge.late { color: var(--orange); background: var(--orange-soft); border-color: rgba(245,165,36,0.3); }
     .badge.approved { color: var(--green); background: var(--green-soft); border-color: rgba(61,220,151,0.3); }
     .badge.rejected, .badge.revoked { color: var(--red); background: var(--red-soft); border-color: rgba(240,82,74,0.3); }
     .badge.timeout, .badge.expired { color: var(--text-muted); }
@@ -98,7 +98,7 @@
     var requestId = params.get("r") || "";
     var adminToken = params.get("t") || "";
     var busy = false;
-    var STATUS = { pending: "Wartet auf Freigabe", approved: "Freigegeben", rejected: "Abgelehnt", revoked: "Widerrufen", timeout: "Anfrage abgelaufen", expired: "Freigabe abgelaufen" };
+    var STATUS = { pending: "Wartet auf Freigabe", late: "Wartet auf Freigabe", approved: "Freigegeben", rejected: "Abgelehnt", revoked: "Widerrufen", timeout: "Anfrage abgelaufen", expired: "Freigabe abgelaufen" };
 
     function fmt(ms) {
       if (!ms) return "–";
@@ -125,7 +125,7 @@
       $("device").textContent = r.device || "";
       var st = $("status"); st.textContent = STATUS[r.status] || r.status; st.className = "badge " + r.status;
       $("created").textContent = fmt(r.created_ms);
-      if (r.status === "pending") { $("untilLabel").textContent = "Anfrage gilt bis"; $("until").textContent = fmt(r.pending_until_ms); }
+      if (r.status === "pending" || r.status === "late") { $("untilLabel").textContent = "Freigeben möglich bis"; $("until").textContent = fmt(r.late_until_ms || r.pending_until_ms); }
       else { $("untilLabel").textContent = "Gültig bis"; $("until").textContent = r.status === "approved" ? fmt(r.expires_ms) : "–"; }
       $("usage").textContent = r.calls_used + " von " + r.calls_limit + " Anrufen";
       var can = r.can || {};

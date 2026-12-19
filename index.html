@@ -569,7 +569,7 @@
     }
     function handleStatus(st) {
       if (st.status === "approved" || st.status === "open") { enterTrainer(st); return true; }
-      if (st.status === "pending") return false;
+      if (st.status === "pending" || st.status === "late") return false;
       accessLost(st.message);
       return true;
     }
@@ -594,6 +594,9 @@
       info = info || {};
       var until = info.pending_until_ms || (access && access.pending_until_ms) || (Date.now() + 120 * 60000);
       if (access && info.pending_until_ms) access.pending_until_ms = info.pending_until_ms;
+      if (access && info.poll_late_seconds) access.poll_late_seconds = info.poll_late_seconds;
+      // Nach Ablauf der Wartezeit bleibt die Anfrage offen und kann noch spaeter freigegeben werden.
+      var late = Math.max(30, info.poll_late_seconds || (access && access.poll_late_seconds) || 60) * 1000;
       // Erst haeufig nachfragen, danach seltener: jede Abfrage ist eine n8n-Ausfuehrung.
       var fast = Math.max(2, info.poll_seconds || 5) * 1000;
       var slow = Math.max(10, info.poll_slow_seconds || 30) * 1000;
@@ -602,7 +605,10 @@
       showScreen("wait");
       var tick = function () {
         var left = until - Date.now();
-        if (left <= 0) { accessLost("Die Anfrage wurde nicht rechtzeitig freigegeben. Bitte frage erneut an."); return; }
+        if (left <= 0) {
+          $("waitCountdown").textContent = "Die Freigabe ist noch offen. Du kannst die Seite schließen und später wieder öffnen: Sobald freigegeben ist, kommst du mit diesem Gerät direkt in den Trainer.";
+          return;
+        }
         var min = Math.ceil(left / 60000), h = Math.floor(min / 60), m = min % 60;
         var txt = h ? (h + " Std." + (m ? " " + m + " Min." : "")) : (min + " Min.");
         $("waitCountdown").textContent = "Die Anfrage gilt noch " + txt + " Du kannst die Seite schließen und später wieder öffnen.";
@@ -616,7 +622,7 @@
           if (isAccessError(e)) { accessLost(e.message); return; }
           // Netzfehler: einfach beim naechsten Mal wieder versuchen.
         }
-        if (access) waitTimer = setTimeout(poll, Date.now() < fastUntil ? fast : slow);
+        if (access) waitTimer = setTimeout(poll, Date.now() >= until ? late : (Date.now() < fastUntil ? fast : slow));
       };
       tick(); waitTick = setInterval(tick, 1000);
       poll();
@@ -1490,7 +1496,7 @@
         // Zugangspruefung serverseitig abgeschaltet (Testphase): direkt zum Start.
         if (r.ok && d && d.status === "open") { $("logoutBtn").style.display = "none"; enterTrainer(d); return; }
         if (access && r.ok && d) {
-          if (d.status === "pending") { startWaiting({ pending_until_ms: d.pending_until_ms }); return; }
+          if (d.status === "pending" || d.status === "late") { startWaiting({ pending_until_ms: d.pending_until_ms, poll_late_seconds: d.poll_late_seconds }); return; }
           if (handleStatus(d)) return;
         }
         if (access && r.status === 401) { accessLost(d && d.error); return; }
